@@ -677,48 +677,168 @@ document.addEventListener('DOMContentLoaded', () => {
     const modelSelector = document.getElementById('model-selector');
     const userIdInput = document.getElementById('user-id-input');
 
-    // Load saved model preference
-    const DEFAULT_MODEL = 'gemini-4-hydrogen';
-    const savedModel = localStorage.getItem('selectedModel') || DEFAULT_MODEL;
-    if (modelSelector) {
-        // Older visits saved names like gemini-2.5-flash, which are no longer in the list
-        const known = Array.from(modelSelector.options).some(o => o.value === savedModel);
-        modelSelector.value = known ? savedModel : DEFAULT_MODEL;
+    // ------------------------------------------------------------------
+    // Models: the free demo models, plus any model the visitor's own key can use.
+    // Option values are "provider:model", e.g. "anthropic:claude-opus-5-6".
+    // ------------------------------------------------------------------
+    const DEFAULT_MODEL = 'server:gemini-4-hydrogen';
+    const PROVIDER_NAMES = { server: 'Demo', anthropic: 'Claude', openai: 'OpenAI', gemini: 'Gemini' };
+    const KEY_HINTS = {
+        anthropic: 'Create a key at console.anthropic.com under API keys.',
+        openai: 'Create a key at platform.openai.com under API keys.',
+        gemini: 'Create a key at aistudio.google.com under Get API key.'
+    };
+    const readJson = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } };
+    let providerKeys = readJson('providerKeys', {});      // provider -> key (this browser only)
+    let providerModels = readJson('providerModels', {});  // provider -> [{id, name}]
+    const modelNames = {};                                // model id -> display name
+
+    function splitModel(value) {
+        const v = value || DEFAULT_MODEL;
+        const i = v.indexOf(':');
+        // Older visits saved plain names such as gemini-4-hydrogen
+        return i === -1 ? { provider: 'server', model: v } : { provider: v.slice(0, i), model: v.slice(i + 1) };
     }
 
     // Turns an API model id such as gemini-4-hydrogen into "Gemini 4 Hydrogen"
     function prettyModelName(id) {
+        if (modelNames[id]) return modelNames[id];
         return (id || '').split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+    }
+
+    function buildModelOptions(selected) {
+        if (!modelSelector) return;
+        modelSelector.querySelectorAll('optgroup[data-provider]').forEach(g => g.remove());
+        Object.keys(providerModels).forEach(provider => {
+            const models = providerModels[provider] || [];
+            if (!providerKeys[provider] || !models.length) return;
+            const group = document.createElement('optgroup');
+            group.label = `Your ${PROVIDER_NAMES[provider]} key`;
+            group.dataset.provider = provider;
+            models.forEach(m => {
+                modelNames[m.id] = m.name;
+                const opt = document.createElement('option');
+                opt.value = `${provider}:${m.id}`;
+                opt.textContent = m.name;
+                group.appendChild(opt);
+            });
+            modelSelector.appendChild(group);
+        });
+        let want = selected || localStorage.getItem('selectedModel') || DEFAULT_MODEL;
+        if (want.indexOf(':') === -1) want = `server:${want}`;
+        const known = Array.from(modelSelector.options).some(o => o.value === want);
+        modelSelector.value = known ? want : DEFAULT_MODEL;
+        updateModelDescription(modelSelector.value);
+    }
+
+    const modelDescription = document.getElementById('model-description');
+
+    function updateModelDescription(value) {
+        if (!modelDescription) return;
+        const { provider, model } = splitModel(value);
+        if (provider === 'server') {
+            modelDescription.textContent = model === 'gemini-3.5-flash' ? 'Free demo model (alternative)' : 'Free demo model (fast)';
+        } else {
+            modelDescription.textContent = `Uses your ${PROVIDER_NAMES[provider]} key`;
+        }
+    }
+
+    if (modelSelector) {
+        buildModelOptions();
+        modelSelector.addEventListener('change', () => {
+            localStorage.setItem('selectedModel', modelSelector.value);
+            updateModelDescription(modelSelector.value);
+            logTerminalLine(`Switched to ${prettyModelName(splitModel(modelSelector.value).model)}`, 'sys');
+        });
+    }
+
+    // Own-key window
+    const keysModal = document.getElementById('keys-modal');
+    const keysForm = document.getElementById('keys-form');
+    const keysProvider = document.getElementById('keys-provider');
+    const keysInput = document.getElementById('keys-input');
+    const keysStatus = document.getElementById('keys-status');
+    const keysHint = document.getElementById('keys-hint');
+    const keysSaved = document.getElementById('keys-saved');
+
+    function setKeysStatus(message, ok) {
+        keysStatus.textContent = message;
+        keysStatus.style.color = ok ? '#4ade80' : '#f87171';
+    }
+
+    function refreshKeysWindow() {
+        const provider = keysProvider.value;
+        keysHint.textContent = KEY_HINTS[provider];
+        const key = providerKeys[provider];
+        keysInput.value = '';
+        keysInput.placeholder = key ? `Saved key ending in ${key.slice(-4)} (paste a new one to replace it)` : 'Paste your API key';
+        const saved = Object.keys(providerKeys).filter(p => providerKeys[p]);
+        keysSaved.textContent = saved.length
+            ? 'Saved in this browser: ' + saved.map(p => `${PROVIDER_NAMES[p]} (${(providerModels[p] || []).length} models)`).join(', ')
+            : 'No keys saved in this browser.';
+    }
+
+    function openKeysWindow() {
+        setKeysStatus('', true);
+        const current = splitModel(modelSelector ? modelSelector.value : '').provider;
+        if (PROVIDER_NAMES[current] && current !== 'server') keysProvider.value = current;
+        refreshKeysWindow();
+        keysModal.style.display = 'flex';
+        keysInput.focus();
+    }
+
+    const openKeysBtn = document.getElementById('open-keys-btn');
+    if (openKeysBtn && keysModal) {
+        openKeysBtn.addEventListener('click', openKeysWindow);
+        document.getElementById('keys-close').addEventListener('click', () => { keysModal.style.display = 'none'; });
+        keysProvider.addEventListener('change', () => { setKeysStatus('', true); refreshKeysWindow(); });
+
+        document.getElementById('keys-remove').addEventListener('click', () => {
+            const provider = keysProvider.value;
+            delete providerKeys[provider];
+            delete providerModels[provider];
+            localStorage.setItem('providerKeys', JSON.stringify(providerKeys));
+            localStorage.setItem('providerModels', JSON.stringify(providerModels));
+            buildModelOptions();
+            refreshKeysWindow();
+            setKeysStatus(`${PROVIDER_NAMES[provider]} key removed from this browser.`, true);
+        });
+
+        keysForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const provider = keysProvider.value;
+            const key = keysInput.value.trim() || providerKeys[provider];
+            if (!key) { setKeysStatus('Paste a key first.', false); return; }
+            setKeysStatus('Checking the key and loading its models...', true);
+            try {
+                const res = await apiFetch(`${API_BASE}/api/models`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Provider-Key': key },
+                    body: JSON.stringify({ provider })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { setKeysStatus(data.error || `Server returned HTTP ${res.status}`, false); return; }
+                if (!data.models.length) { setKeysStatus('The key works, but it has no chat models.', false); return; }
+                providerKeys[provider] = key;
+                providerModels[provider] = data.models;
+                localStorage.setItem('providerKeys', JSON.stringify(providerKeys));
+                localStorage.setItem('providerModels', JSON.stringify(providerModels));
+                const first = `${provider}:${data.models[0].id}`;
+                buildModelOptions(first);
+                localStorage.setItem('selectedModel', modelSelector.value);
+                refreshKeysWindow();
+                setKeysStatus(`Key works: ${data.models.length} models added. ${data.models[0].name} is selected.`, true);
+                logTerminalLine(`Loaded ${data.models.length} ${PROVIDER_NAMES[provider]} models from your key`, 'sys');
+            } catch (err) {
+                setKeysStatus('Could not reach the SentinelOps server. It may be waking up; try again in a minute.', false);
+            }
+        });
     }
 
     // Load saved user ID preference
     const savedUserId = localStorage.getItem('userId') || 'AvishManiar21';
     if (userIdInput) {
         userIdInput.value = savedUserId;
-    }
-
-    // Save model preference when changed and update description
-    const modelDescription = document.getElementById('model-description');
-
-    function updateModelDescription(model) {
-        if (!modelDescription) return;
-
-        if (model === 'gemini-3.5-flash') {
-            modelDescription.textContent = 'Alternative model';
-        } else {
-            modelDescription.textContent = 'Fast responses';
-        }
-    }
-
-    if (modelSelector) {
-        // Set initial description
-        updateModelDescription(modelSelector.value);
-
-        modelSelector.addEventListener('change', () => {
-            localStorage.setItem('selectedModel', modelSelector.value);
-            updateModelDescription(modelSelector.value);
-            logTerminalLine(`Switched to ${modelSelector.value}`, 'sys');
-        });
     }
 
     // Update sidebar username display
@@ -790,7 +910,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const query = chatInput.value.trim();
         if (!query) return;
 
-        const selectedModel = modelSelector ? modelSelector.value : DEFAULT_MODEL;
+        const selected = splitModel(modelSelector ? modelSelector.value : DEFAULT_MODEL);
+        const selectedModel = selected.model;
+        if (selected.provider !== 'server' && !providerKeys[selected.provider]) {
+            appendChatMessage('agent', `⚠️ <strong>No ${PROVIDER_NAMES[selected.provider]} key saved.</strong> Add it with "Use your own API key".`);
+            return;
+        }
         const currentUserId = userIdInput ? userIdInput.value.trim() || 'AvishManiar21' : 'AvishManiar21';
 
         // Append user prompt
@@ -808,13 +933,16 @@ document.addEventListener('DOMContentLoaded', () => {
         logTerminalLine(`Received SRE request: "${query}" [User: ${currentUserId}, Model: ${selectedModel}]`, 'sys');
 
         try {
+            const chatHeaders = { 'Content-Type': 'application/json' };
+            if (selected.provider !== 'server') chatHeaders['X-Provider-Key'] = providerKeys[selected.provider];
             const res = await apiFetch(`${API_BASE}/api/chat`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: chatHeaders,
                 body: JSON.stringify({
                     message: query,
                     user_id: currentUserId,
-                    model: selectedModel
+                    model: selectedModel,
+                    provider: selected.provider
                 })
             });
 

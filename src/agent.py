@@ -986,6 +986,62 @@ def get_user_chat(user_id, model=None):
         )
     return user_chats[cache_key]
 
+# ------------------------------------------------------------------------------
+# Bring your own key: Gemini, Claude or OpenAI with the visitor's own API key
+# ------------------------------------------------------------------------------
+import providers
+
+
+def byok_tools():
+    """The tools a visitor-key model may call, in a provider-neutral form."""
+    tools = [providers.Tool(
+        name="search_knowledge_base",
+        description=("Vector search over the SRE runbook library in MongoDB Atlas. Use it for any "
+                     "incident, outage, error or how-to question before answering."),
+        parameters={"type": "object",
+                    "properties": {"query": {"type": "string", "description": "What to search for, in plain words"}},
+                    "required": ["query"]},
+        run=lambda a: search_knowledge_base(str(a["query"])),
+        py=search_knowledge_base)]
+    if mcp_client and mcp_client.initialized:
+        tools.append(providers.Tool(
+            name="execute_mongodb_mcp_tool",
+            description=("Read-only MongoDB query tool. Database memnexus_db has the collections users, "
+                         "sessions, knowledge_vectors and incidents."),
+            parameters={"type": "object",
+                        "properties": {
+                            "tool_name": {"type": "string", "enum": sorted(MCP_ALLOWED_TOOLS)},
+                            "arguments": {"type": "object", "description":
+                                          "Tool arguments, e.g. {\"database\": \"memnexus_db\", \"collection\": \"incidents\", \"limit\": 5}"}},
+                        "required": ["tool_name"]},
+            run=lambda a: execute_mongodb_mcp_tool(str(a["tool_name"]), a.get("arguments") or {}),
+            py=execute_mongodb_mcp_tool))
+    return tools
+
+
+def byok_system_prompt(user_id):
+    return ("You are SentinelOps, an AI SRE agent. Search the runbook library before answering "
+            "incident questions, cite the runbooks you used, and give concrete steps. "
+            "You can read (never write) the MongoDB database with the database tool.\n"
+            f"Context about this user from the database:\n{load_user_memory(user_id)}")
+
+
+@app.route('/api/models', methods=['POST'])
+def api_models():
+    """Lists the chat models the visitor's own key can use."""
+    provider = (request.get_json(silent=True) or {}).get("provider", "")
+    key = request.headers.get("X-Provider-Key", "").strip()
+    try:
+        providers.check_request(provider)
+        if not key:
+            raise providers.ProviderError("Add an API key first.")
+        models = providers.list_models(provider, key)
+    except providers.ProviderError as e:
+        return jsonify({"error": str(e)}), e.status
+    logger.info(f"[BYOK] Listed {len(models)} {provider} models for a visitor key")
+    return jsonify({"provider": provider, "models": models})
+
+
 @app.route('/', methods=['GET'])
 def api_status():
     return jsonify({
@@ -1098,6 +1154,10 @@ def api_chat():
         if not message:
             return jsonify({"error": "Message is required."}), 400
 
+        provider = data.get("provider") or "server"
+        if provider != "server":
+            return _chat_with_visitor_key(provider, str(data.get("model") or ""), user_id, message)
+
         logger.info(f"API Request: POST /api/chat from '{user_id}' using {model}: '{message[:40]}'")
 
         # Clear log capturer string and grounding sources for this request
@@ -1159,6 +1219,26 @@ def api_chat():
             "error": text,
             "traces": get_captured_traces()
         }), 500
+
+def _chat_with_visitor_key(provider, model, user_id, message):
+    """Answers with the visitor's own Gemini, Claude or OpenAI key."""
+    get_captured_traces()
+    thread_local.grounding_sources = []
+    logger.info(f"API Request: POST /api/chat from '{user_id}' using their own {provider} key, model {model}")
+    try:
+        text = providers.chat(provider, request.headers.get("X-Provider-Key", "").strip(), model,
+                              user_id, byok_system_prompt(user_id), message, byok_tools())
+    except providers.ProviderError as e:
+        logger.warning(f"[BYOK] {provider} request failed: {e}")
+        return jsonify({"error": str(e), "code": "provider_error", "traces": get_captured_traces()}), e.status
+    try:
+        save_chat_history(user_id, message, text)
+    except Exception as e:
+        logger.warning(f"Could not save chat history: {e}")
+    return jsonify({"response": text, "model_used": model, "provider": provider,
+                    "traces": get_captured_traces(),
+                    "grounding_sources": getattr(thread_local, 'grounding_sources', [])})
+
 
 @app.route('/api/diagnose', methods=['POST'])
 def api_diagnose():

@@ -113,6 +113,24 @@ Every chat query flows through MongoDB Atlas Vector Search before the model answ
 
 ---
 
+## 🔑 Use Your Own API Key
+
+The demo models run on a shared free Gemini key with a daily limit. To chat with any model you have access to, click **Use your own API key** under the model menu and add a key for:
+
+| Provider | Where to get a key |
+|---|---|
+| Claude (Anthropic) | console.anthropic.com, API keys |
+| OpenAI | platform.openai.com, API keys |
+| Gemini | aistudio.google.com, Get API key |
+
+SentinelOps checks the key, lists the chat models it can use, and adds them to the model menu. Every model gets the same tools as the demo model: runbook vector search and read-only MongoDB queries.
+
+- The key is kept in your browser (localStorage) and sent only with your own requests, in the `X-Provider-Key` header. The server does not store or log it.
+- Chats with your own key skip the demo's daily cap; the per-minute limit still applies.
+- Runbook search still embeds your question with the server's Gemini key.
+
+API: `POST /api/models` with `{"provider": "anthropic" | "openai" | "gemini"}` and the `X-Provider-Key` header lists models. `POST /api/chat` takes `provider` and `model` in the body.
+
 ## 📁 Project Structure
 
 ```

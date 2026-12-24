@@ -3034,3 +3034,21 @@ body[data-sidebar="collapsed"] .main-content {
         opacity: 1;
     }
 }
+
+/* Secondary button (own API key window) */
+.secondary-btn {
+    background: transparent;
+    border: 1px solid var(--primary-orange);
+    color: var(--primary-orange);
+    padding: var(--space-md) var(--space-lg);
+    border-radius: var(--radius-lg);
+    font-weight: 600;
+    font-size: 0.875rem;
+    cursor: pointer;
+    font-family: var(--font-body);
+    transition: var(--transition);
+}
+
+.secondary-btn:hover {
+    background: var(--primary-orange-glow);
+}

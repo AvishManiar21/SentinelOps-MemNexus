@@ -28,7 +28,10 @@ OPEN_PATHS = {"/", "/api/health"}
 WEBHOOK_PREFIX = "/api/webhook/"
 # Paths that call Gemini and therefore count against the limits
 AI_PATHS = {"/api/chat", "/api/diagnose", "/api/incidents/test",
-            "/api/runbook/ingest", "/api/runbook/ingest-library"}
+            "/api/runbook/ingest", "/api/runbook/ingest-library", "/api/models"}
+# With their own API key a visitor pays for the AI, so the shared daily cap
+# does not apply; the per-minute limit still does.
+OWN_KEY_PATHS = {"/api/chat", "/api/models"}
 
 _lock = threading.Lock()
 _recent = defaultdict(deque)  # client id -> timestamps of AI calls in the last minute
@@ -48,14 +51,18 @@ def client_id():
     return forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
 
 
-def check_ai_quota(cid, now=None):
-    """Records one AI call for cid. Returns an error message if a limit is hit."""
+def check_ai_quota(cid, now=None, shared=True):
+    """Records one AI call for cid. Returns an error message if a limit is hit.
+
+    shared=False is for calls made with the visitor's own key: they skip the
+    daily cap of the demo's shared key.
+    """
     now = now or time.time()
     today = datetime.now(timezone.utc).date()
     with _lock:
         if _day["date"] != today:
             _day["date"], _day["count"] = today, 0
-        if _day["count"] >= AI_REQUESTS_PER_DAY:
+        if shared and _day["count"] >= AI_REQUESTS_PER_DAY:
             return "The demo has reached its daily AI limit. Please try again tomorrow."
         calls = _recent[cid]
         while calls and now - calls[0] > 60:
@@ -64,7 +71,8 @@ def check_ai_quota(cid, now=None):
             wait = int(60 - (now - calls[0])) + 1
             return f"Too many requests. Please wait {wait} seconds."
         calls.append(now)
-        _day["count"] += 1
+        if shared:
+            _day["count"] += 1
     return None
 
 
@@ -95,7 +103,8 @@ def install(app, logger):
             return jsonify({"error": "Access code required", "code": "access_code"}), 401
 
         if path in AI_PATHS or path.startswith(WEBHOOK_PREFIX):
-            message = check_ai_quota(client_id())
+            own_key = path in OWN_KEY_PATHS and bool(request.headers.get("X-Provider-Key", "").strip())
+            message = check_ai_quota(client_id(), shared=not own_key)
             if message:
                 return jsonify({"error": message, "code": "rate_limited"}), 429
         return None

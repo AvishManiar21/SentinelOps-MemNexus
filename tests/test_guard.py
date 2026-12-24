@@ -119,3 +119,14 @@ def test_mcp_aggregate_write_stages_are_refused():
         assert args is None and stage in refusal
     args, refusal = guard.prepare_mcp_call("aggregate", {"pipeline": [{"$group": {"_id": "$role"}}]})
     assert refusal is None
+
+
+def test_own_key_chats_skip_the_daily_cap_but_not_the_minute_limit(make_app):
+    c = make_app(per_minute=2, per_day=1)
+    h = {"X-Access-Code": "letmein"}
+    assert c.post("/api/chat", headers=h).status_code == 200
+    assert c.post("/api/chat", headers=h).status_code == 429  # shared daily cap reached
+    own = dict(h, **{"X-Provider-Key": "sk-visitor"})
+    assert c.post("/api/chat", headers=own).status_code == 200
+    r = c.post("/api/chat", headers=own)
+    assert r.status_code == 429 and "wait" in r.get_json()["error"]
