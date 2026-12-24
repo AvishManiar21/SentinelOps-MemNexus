@@ -827,8 +827,13 @@ document.addEventListener('DOMContentLoaded', () => {
             // Remove thinking bubble
             chatMessages.removeChild(thinkingBubble);
 
-            if (!res.ok) throw new Error('API server returned error');
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const reason = data.error || `Server returned HTTP ${res.status}`;
+                appendChatMessage('agent', `⚠️ <strong>Could not answer</strong>: ${escapeHtml(reason)}`);
+                logTerminalLine(`Chat request failed: ${reason}`, 'error');
+                return;
+            }
 
             // Render agent completion with model badge and grounding sources
             appendChatMessage('agent', data.response, data.model_used || selectedModel, data.grounding_sources);
@@ -841,7 +846,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         } catch (err) {
             chatMessages.removeChild(thinkingBubble);
-            appendChatMessage('agent', `❌ <strong>API Server Error</strong>: Could not communicate with SentinelOps backend. Ensure <code>python src/agent.py</code> is running on your machine.`);
+            appendChatMessage('agent', `❌ <strong>Could not reach the SentinelOps server.</strong> It may be waking up (free hosting sleeps when idle); try again in a minute.`);
             logTerminalLine(`Failed to query SRE API: ${err.message}`, 'error');
         }
     }

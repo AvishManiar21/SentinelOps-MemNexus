@@ -1102,8 +1102,15 @@ def api_chat():
         })
     except Exception as e:
         logger.error(f"Error in chat endpoint: {e}")
+        text = str(e)
+        if "RESOURCE_EXHAUSTED" in text or "429" in text:
+            return jsonify({"error": "The AI quota for this demo is used up for now. Please try again later.",
+                            "code": "ai_quota", "traces": get_captured_traces()}), 503
+        if "UNAVAILABLE" in text or "503" in text:
+            return jsonify({"error": "The AI model is overloaded right now. Please try again in a minute.",
+                            "code": "ai_busy", "traces": get_captured_traces()}), 503
         return jsonify({
-            "error": str(e),
+            "error": text,
             "traces": get_captured_traces()
         }), 500
 
