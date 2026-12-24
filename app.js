@@ -628,9 +628,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const userIdInput = document.getElementById('user-id-input');
 
     // Load saved model preference
-    const savedModel = localStorage.getItem('selectedModel') || 'gemini-2.5-flash';
+    const DEFAULT_MODEL = 'gemini-4-hydrogen';
+    const savedModel = localStorage.getItem('selectedModel') || DEFAULT_MODEL;
     if (modelSelector) {
-        modelSelector.value = savedModel;
+        // Older visits saved names like gemini-2.5-flash, which are no longer in the list
+        const known = Array.from(modelSelector.options).some(o => o.value === savedModel);
+        modelSelector.value = known ? savedModel : DEFAULT_MODEL;
+    }
+
+    // Turns an API model id such as gemini-4-hydrogen into "Gemini 4 Hydrogen"
+    function prettyModelName(id) {
+        return (id || '').split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
     }
 
     // Load saved user ID preference
@@ -645,10 +653,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateModelDescription(model) {
         if (!modelDescription) return;
 
-        if (model === 'gemini-2.5-pro') {
-            modelDescription.textContent = 'Deep reasoning & analysis';
+        if (model === 'gemini-4-helium') {
+            modelDescription.textContent = 'Deeper reasoning, slower';
         } else {
-            modelDescription.textContent = 'Fast & cost-efficient';
+            modelDescription.textContent = 'Fast responses';
         }
     }
 
@@ -705,7 +713,7 @@ document.addEventListener('DOMContentLoaded', () => {
         msg.className = `message ${sender}`;
         let bubble = `<div class="message-bubble">${text}</div>`;
         if (sender === 'agent' && modelUsed) {
-            bubble += `<div class="model-badge">${modelUsed === 'gemini-2.5-pro' ? '🧠 Pro' : '⚡ Flash'}</div>`;
+            bubble += `<div class="model-badge">${prettyModelName(modelUsed)}</div>`;
         }
         // Add grounding sources if available
         if (sender === 'agent' && groundingSources && groundingSources.length > 0) {
@@ -732,7 +740,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const query = chatInput.value.trim();
         if (!query) return;
 
-        const selectedModel = modelSelector ? modelSelector.value : 'gemini-2.5-flash';
+        const selectedModel = modelSelector ? modelSelector.value : DEFAULT_MODEL;
         const currentUserId = userIdInput ? userIdInput.value.trim() || 'AvishManiar21' : 'AvishManiar21';
 
         // Append user prompt
@@ -742,7 +750,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Add mock thinking indicator
         const thinkingBubble = document.createElement('div');
         thinkingBubble.className = 'message agent thinking';
-        const modelName = selectedModel === 'gemini-2.5-pro' ? 'Gemini Pro' : 'Gemini Flash';
+        const modelName = prettyModelName(selectedModel);
         thinkingBubble.innerHTML = `<div class="message-bubble"><span class="loading-dots">${modelName} is searching runbooks and reasoning...</span></div>`;
         chatMessages.appendChild(thinkingBubble);
         chatMessages.scrollTop = chatMessages.scrollHeight;
