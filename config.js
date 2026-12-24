@@ -14,8 +14,8 @@ const Config = {
         if (this.isLocal) {
             return 'http://localhost:5000';
         }
-        // Otherwise use Cloud Run production URL
-        return 'https://sentinelops-api-782741881130.us-central1.run.app';
+        // Otherwise use the Render production URL
+        return 'https://sentinelops-api-xrjl.onrender.com';
     },
     
     // Feature flags

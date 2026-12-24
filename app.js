@@ -7,7 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Automatically resolve API base URL (local dev or production Cloud Run deployment)
     const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
         ? 'http://localhost:5000'
-        : 'https://sentinelops-api-782741881130.us-central1.run.app';
+        : 'https://sentinelops-api-xrjl.onrender.com';
 
     // ---------------------------------------------------------
     // 0. Sidebar Toggle (Hamburger Menu)
