@@ -104,3 +104,31 @@ def install(app, logger):
     def _access_check():
         # Reached only when the before_request check passed
         return jsonify({"ok": True})
+
+
+# ------------------------------------------------------------------------------
+# MongoDB MCP tool policy (the AI can call these tools on the public demo)
+# ------------------------------------------------------------------------------
+MCP_ALLOWED_TOOLS = frozenset({
+    "find", "aggregate", "count", "list-databases", "list-collections",
+    "collection-schema", "collection-indexes", "collection-storage-size",
+    "db-stats", "explain",
+})
+_WRITE_STAGES = ('"$out"', '"$merge"')
+
+
+def prepare_mcp_call(tool_name, arguments):
+    """Returns (arguments, None) for an allowed call, or (None, reason) to refuse it.
+
+    Only read tools are allowed, aggregation stages that write are refused,
+    and the configured connection is used when the AI does not name one.
+    """
+    if tool_name not in MCP_ALLOWED_TOOLS:
+        return None, f"Tool '{tool_name}' is not allowed. Allowed tools: {', '.join(sorted(MCP_ALLOWED_TOOLS))}"
+    args = dict(arguments or {})
+    import json
+    if any(stage in json.dumps(args.get("pipeline", "")) for stage in _WRITE_STAGES):
+        return None, "Aggregation stages that write data ($out, $merge) are not allowed."
+    # mongodb-mcp-server 3.x needs a connectionId; the configured URI is "preconfigured"
+    args.setdefault("connectionId", "preconfigured")
+    return args, None

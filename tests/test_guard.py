@@ -94,3 +94,28 @@ def test_non_ai_routes_are_not_rate_limited(make_app):
     h = {"X-Access-Code": "letmein"}
     for _ in range(5):
         assert c.get("/api/incidents", headers=h).status_code == 200
+
+
+def test_mcp_read_tools_get_the_preconfigured_connection():
+    import guard
+    args, refusal = guard.prepare_mcp_call("find", {"database": "memnexus_db", "collection": "users"})
+    assert refusal is None and args["connectionId"] == "preconfigured"
+    args, _ = guard.prepare_mcp_call("count", {"connectionId": "other", "database": "d", "collection": "c"})
+    assert args["connectionId"] == "other"
+
+
+def test_mcp_write_and_connect_tools_are_refused():
+    import guard
+    for tool in ("drop-collection", "drop-database", "delete-many", "insert-many",
+                 "update-many", "connect", "export", "create-index"):
+        args, refusal = guard.prepare_mcp_call(tool, {})
+        assert args is None and "not allowed" in refusal, tool
+
+
+def test_mcp_aggregate_write_stages_are_refused():
+    import guard
+    for stage in ("$out", "$merge"):
+        args, refusal = guard.prepare_mcp_call("aggregate", {"pipeline": [{"$match": {}}, {stage: "x"}]})
+        assert args is None and stage in refusal
+    args, refusal = guard.prepare_mcp_call("aggregate", {"pipeline": [{"$group": {"_id": "$role"}}]})
+    assert refusal is None

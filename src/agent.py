@@ -136,7 +136,10 @@ class MongoDBMCPClient:
                 env={
                     **os.environ,
                     "MONGODB_URI": self.connection_string,
-                    "MDB_MCP_CONNECTION_STRING": self.connection_string
+                    "MDB_MCP_CONNECTION_STRING": self.connection_string,
+                    # The live demo is public: never let the AI write to or drop data
+                    "MDB_MCP_READ_ONLY": "true",
+                    "MDB_MCP_TELEMETRY": "disabled",
                 }
             )
 
@@ -292,7 +295,7 @@ class MongoDBMCPClient:
         """Perform MCP initialization handshake"""
         try:
             # Step 1: Initialize
-            init_result = self._send_request("initialize", {
+            init_result = self._send_request("initialize", timeout=MCP_INIT_TIMEOUT, params={
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
                 "clientInfo": {
@@ -308,9 +311,9 @@ class MongoDBMCPClient:
             self._send_notification("notifications/initialized")
 
             # Step 3: List available tools
-            tools_result = self._send_request("tools/list")
+            tools_result = self._send_request("tools/list", timeout=MCP_INIT_TIMEOUT)
             if tools_result and "tools" in tools_result:
-                self.available_tools = tools_result["tools"]
+                self.available_tools = [t for t in tools_result["tools"] if t.get("name") in MCP_ALLOWED_TOOLS]
                 logger.info(f"[MCP] Discovered {len(self.available_tools)} tools from MCP server")
 
             self.initialized = True
@@ -324,6 +327,12 @@ class MongoDBMCPClient:
         if not self.initialized:
             return "MCP server not initialized"
 
+        import guard
+        arguments, refusal = guard.prepare_mcp_call(tool_name, arguments)
+        if refusal:
+            logger.warning(f"[MCP] Refused tool call: {refusal}")
+            return refusal
+
         try:
             logger.info(f"[MCP] Calling tool: {tool_name} with args: {arguments}")
 
@@ -333,10 +342,11 @@ class MongoDBMCPClient:
             })
 
             if result and "content" in result:
-                # Extract text content from response
+                # A result can have several text parts (summary first, documents after)
                 content_items = result["content"]
                 if isinstance(content_items, list) and len(content_items) > 0:
-                    return content_items[0].get("text", str(result))
+                    text = "\n".join(c.get("text", "") for c in content_items if isinstance(c, dict))
+                    return text[:8000] or str(result)
                 return str(result)
 
             return str(result) if result else "No result from MCP server"
@@ -379,20 +389,36 @@ class MongoDBMCPClient:
 # Initialize MongoDB MCP Client (with timeout for Cloud Run)
 mcp_client = None
 MCP_ENABLED = os.getenv("MCP_ENABLED", "true").lower() not in ("0", "false", "no")
+# A small cloud CPU needs well over 10 seconds to start the Node.js MCP server
+MCP_INIT_TIMEOUT = int(os.getenv("MCP_INIT_TIMEOUT", "60"))
+# Read-only tools the AI may call (policy lives in guard.py)
+from guard import MCP_ALLOWED_TOOLS
+mcp_status = "disabled" if not MCP_ENABLED else "starting"
+
+
+def _start_mcp():
+    """Starts the MCP server in the background so the web server is ready right away."""
+    global mcp_client, mcp_status
+    try:
+        logger.info(f"[MCP] Starting MongoDB MCP server (timeout {MCP_INIT_TIMEOUT}s)")
+        client = MongoDBMCPClient(MONGO_URI)
+        if client.start(timeout=MCP_INIT_TIMEOUT + 5):
+            mcp_client, mcp_status = client, "online"
+            logger.info(f"[MCP] MongoDB MCP integration active with {len(client.available_tools)} read-only tools")
+        else:
+            mcp_status = "failed"
+            logger.warning("[MCP] MCP server failed to start, continuing without MCP features")
+    except Exception as e:
+        mcp_status = "failed"
+        logger.warning(f"[MCP] Could not initialize MCP client: {e}")
+
+
 if not MCP_ENABLED:
     logger.info("[MCP] Disabled by MCP_ENABLED=false")
 elif db is not None and MONGO_URI:
-    try:
-        logger.info("[MCP] Attempting MCP server initialization with 30s timeout")
-        mcp_client = MongoDBMCPClient(MONGO_URI)
-        if mcp_client.start(timeout=30):
-            logger.info("[MCP] MongoDB MCP integration active for hackathon compliance")
-        else:
-            logger.warning("[MCP] MCP server failed to start, continuing without MCP features")
-            mcp_client = None
-    except Exception as e:
-        logger.warning(f"[MCP] Could not initialize MCP client: {e}")
-        mcp_client = None
+    threading.Thread(target=_start_mcp, daemon=True).start()
+else:
+    mcp_status = "failed"
 
 # ==============================================================================
 # PHASE 1: INITIALIZE GOOGLE GEN AI SDK (VERTEX AI MODE)
@@ -806,7 +832,9 @@ def execute_mongodb_mcp_tool(tool_name: str, arguments: dict) -> str:
     - Index operations and performance analysis
 
     Args:
-        tool_name: Name of the MCP tool to execute (e.g., 'find', 'aggregate', 'listCollections')
+        tool_name: One of: find, aggregate, count, list-databases, list-collections,
+            collection-schema, collection-indexes, collection-storage-size, db-stats, explain.
+            The database is memnexus_db (collections: users, sessions, knowledge_vectors, incidents).
         arguments: Dictionary of tool arguments specific to the chosen tool
 
     Returns:
@@ -1020,6 +1048,9 @@ def api_health():
                 health_status["services"]["mcp_server"]["status"] = "offline"
                 health_status["services"]["mcp_server"]["message"] = f"Status check failed: {str(e)[:50]}"
                 health_status["overall_status"] = "degraded"
+        elif mcp_status == "starting":
+            health_status["services"]["mcp_server"]["status"] = "disabled"
+            health_status["services"]["mcp_server"]["message"] = "Starting in the background"
         elif not MCP_ENABLED:
             health_status["services"]["mcp_server"]["status"] = "disabled"
             health_status["services"]["mcp_server"]["message"] = "Optional; turned off with MCP_ENABLED=false"
