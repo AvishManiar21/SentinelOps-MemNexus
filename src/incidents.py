@@ -86,6 +86,19 @@ def issue_body(alert, diagnosis, sources):
     return "\n".join(lines)
 
 
+def failed_diagnosis_text(error):
+    """A short note for the incident when the AI step fails. The full error is kept in diagnosis_error."""
+    text = str(error)
+    if "RESOURCE_EXHAUSTED" in text or "429" in text:
+        reason = "the AI quota for this server is used up for now"
+    elif "UNAVAILABLE" in text or "503" in text:
+        reason = "the AI model was overloaded"
+    else:
+        reason = "the AI step returned an error"
+    return (f"Automatic diagnosis failed because {reason}. Follow your usual runbook for this service. "
+            "Sending the alert again after the incident is resolved will retry the diagnosis.")
+
+
 class IncidentService:
     def __init__(self, db, diagnose_fn, logger):
         """diagnose_fn(alert) -> (diagnosis_text, grounding_sources)"""
@@ -148,7 +161,7 @@ class IncidentService:
             self.logger.info(f"[Incidents] Diagnosed '{alert['monitor']}' with {len(sources)} runbooks")
         except Exception as e:
             self.logger.error(f"[Incidents] Diagnosis failed for '{alert['monitor']}': {e}")
-            diagnosis, sources = f"Automatic diagnosis failed: {str(e)[:300]}", []
+            diagnosis, sources = failed_diagnosis_text(e), []
             col.update_one({"_id": incident_id}, {"$set": {"status": "open", "diagnosis": diagnosis,
                                                            "diagnosis_error": str(e)[:500]}})
 

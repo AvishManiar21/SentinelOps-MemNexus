@@ -1371,16 +1371,19 @@ def api_db_collections():
             
         users = list(db.users.find().sort("last_active", -1).limit(10))
         sessions = list(db.sessions.find().sort("timestamp", -1).limit(15))
-        vectors = list(db.knowledge_vectors.find().limit(10))
-        
+        vectors = list(db.knowledge_vectors.find().sort("title", 1).limit(100))
+
         serialized_users = [serialize_mongo_doc(u) for u in users]
         serialized_sessions = [serialize_mongo_doc(s) for s in sessions]
         serialized_vectors = [serialize_mongo_doc(v) for v in vectors]
-        
+
         return jsonify({
             "users": serialized_users,
             "sessions": serialized_sessions,
-            "knowledge_vectors": serialized_vectors
+            "knowledge_vectors": serialized_vectors,
+            # Totals, since the lists above are capped
+            "counts": {name: db[name].estimated_document_count()
+                       for name in ("users", "sessions", "knowledge_vectors", "incidents")},
         })
     except Exception as e:
         logger.error(f"Failed to fetch db collections: {e}")

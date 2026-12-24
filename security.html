@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Security and data · SentinelOps</title>
+    <meta name="description" content="What SentinelOps stores, how API keys are handled, and the limits that protect the live demo.">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="site.css?v=4.0">
+    <script src="site.js?v=4.0"></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="./" aria-label="SentinelOps home">
+                <svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>
+                SentinelOps
+            </a>
+            <nav class="site-nav" aria-label="Main">
+                <a href="./#how">How it works</a>
+                <a href="./#features">Features</a>
+                <a href="docs.html">Docs</a>
+                <a href="security.html" aria-current="page">Security</a>
+                <a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">GitHub</a>
+            </nav>
+            <div class="header-actions">
+                <button class="btn btn-ghost btn-icon" type="button" data-theme-toggle aria-label="Switch theme"><svg class="icon"><use href="icons.svg#moon"/></svg></button>
+                <a class="btn btn-primary btn-hide-sm" href="app.html">Open console</a>
+                <button class="btn btn-ghost btn-icon nav-toggle" type="button" data-nav-toggle aria-label="Menu" aria-expanded="false"><svg class="icon"><use href="icons.svg#menu"/></svg></button>
+            </div>
+        </div>
+    </header>
+
+    <main id="main" class="container container-narrow">
+        <div class="page-head">
+            <span class="eyebrow">Security and data</span>
+            <h1>What happens to your data</h1>
+            <p>SentinelOps is a public demo running on a real database and real AI quota. This page says what it stores, what it does not, and how it is protected.</p>
+        </div>
+
+        <article class="prose">
+            <h2 id="stored">What is stored</h2>
+            <table>
+                <thead><tr><th>Data</th><th>Where</th><th>Why</th></tr></thead>
+                <tbody>
+                    <tr><td>Chat messages and answers</td><td>MongoDB Atlas, <code>sessions</code></td><td>History and search in the console.</td></tr>
+                    <tr><td>A short profile per user ID</td><td>MongoDB Atlas, <code>users</code></td><td>A summary the agent writes from past chats, used as context in later chats.</td></tr>
+                    <tr><td>Runbooks you add</td><td>MongoDB Atlas, <code>knowledge_vectors</code></td><td>The text and its embedding, for vector search.</td></tr>
+                    <tr><td>Incidents</td><td>MongoDB Atlas, <code>incidents</code></td><td>Each alert, its diagnosis and its GitHub issue.</td></tr>
+                    <tr><td>Access code, theme, saved keys</td><td>Your browser's local storage</td><td>So you do not have to enter them again.</td></tr>
+                </tbody>
+            </table>
+            <div class="callout callout-warn">
+                <svg class="icon"><use href="icons.svg#alert"/></svg>
+                <span>The demo database is shared by everyone who has the access code, and the Database page shows recent chats. Do not paste passwords, customer data or anything private into the chat.</span>
+            </div>
+
+            <h2 id="keys">How your API key is handled</h2>
+            <p>When you add your own Gemini, Claude or OpenAI key:</p>
+            <ul>
+                <li>It is saved in your browser's local storage, on this device only.</li>
+                <li>It is sent to the SentinelOps server only with your own requests, in the <code>X-Provider-Key</code> header over HTTPS, and passed straight to the provider.</li>
+                <li>The server does not write it to the database or to logs. It keeps a 12-character hash of it in memory, only to keep conversations made with different keys apart.</li>
+                <li>Error messages from the provider are cleaned so they never repeat the key.</li>
+                <li><strong>Remove key</strong> in the key window deletes it from your browser.</li>
+            </ul>
+            <p>Anyone who can run code on this page in your browser could read a saved key, as with any site that keeps a key in the browser. Use a key with a spending limit, and remove it when you are done.</p>
+
+            <h2 id="ai-tools">What the AI can do</h2>
+            <ul>
+                <li><strong>Search runbooks</strong> with vector search.</li>
+                <li><strong>Read the database</strong> through the MongoDB MCP server, which runs in read-only mode. Only ten read tools are allowed (such as <code>find</code>, <code>count</code> and <code>aggregate</code>), and aggregation stages that write, <code>$out</code> and <code>$merge</code>, are refused.</li>
+                <li>It cannot delete or change records, connect to another database, or reach other systems.</li>
+            </ul>
+
+            <h2 id="protection">How the demo is protected</h2>
+            <ul>
+                <li>Every API route except the health check needs the access code.</li>
+                <li>Alert webhooks need a separate shared secret, and are refused when no secret is set.</li>
+                <li>AI calls are limited to 5 a minute per visitor, with a daily cap on the shared key.</li>
+                <li>Secrets are compared in constant time. Model output is shown as text, never run as HTML.</li>
+            </ul>
+
+            <h2 id="report">Reporting a problem</h2>
+            <p>If you find a security issue, please open a <a href="https://github.com/AvishManiar21/SentinelOps-MemNexus/issues" rel="noopener">GitHub issue</a> without the details and ask for a private contact, or see <code>docs/SECURITY.md</code> in the repository.</p>
+        </article>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            <div class="footer-grid">
+                <div>
+                    <a class="brand" href="./"><svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>SentinelOps</a>
+                    <p style="margin-top:10px;max-width:26em">An incident response agent grounded in your own runbooks.</p>
+                </div>
+                <div><h4>Product</h4><ul><li><a href="app.html">Console</a></li><li><a href="./#how">How it works</a></li><li><a href="./#features">Features</a></li></ul></div>
+                <div><h4>Resources</h4><ul><li><a href="docs.html">Documentation</a></li><li><a href="docs.html#api">API reference</a></li><li><a href="security.html">Security and data</a></li></ul></div>
+                <div><h4>Project</h4><ul><li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">Source code</a></li><li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus/issues" rel="noopener">Report a problem</a></li></ul></div>
+            </div>
+            <p class="footer-note">© <span data-year></span> Avish Maniar. Released under the MIT License.</p>
+        </div>
+    </footer>
+</body>
+</html>

@@ -145,10 +145,16 @@ SentinelOps-MemNexus/
 │   ├── DEPLOYMENT.md             # Cloud Run deployment guide
 │   ├── SECURITY.md               # Security & credential management
 │   └── TEST-DEPLOYMENT.md        # Post-deployment testing guide
-├── index.html                     # Main dashboard UI (GitHub Pages)
-├── app.js                         # Frontend controller with status monitoring
-├── styles.css                     # Modern glassmorphic styles
-├── config.js                      # Environment detection & API config
+├── index.html                     # Landing page (GitHub Pages)
+├── app.html                       # Console: incidents, chat, runbooks, database
+├── app.js                         # Console script
+├── docs.html                      # Documentation page
+├── security.html                  # Security and data page
+├── 404.html                       # Not-found page
+├── site.css                       # Shared styles (light and dark themes)
+├── console.css                    # Console layout styles
+├── site.js                        # Theme switch, menu, API address, live status
+├── icons.svg                      # Line icon set
 ├── LICENSE                        # MIT License (hackathon requirement)
 ├── deploy.ps1                     # Secure Cloud Run deployment script
 ├── Dockerfile                     # Multi-runtime container (Python + Node.js)

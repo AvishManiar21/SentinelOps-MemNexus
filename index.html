@@ -2,501 +2,271 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SentinelOps — Autonomous SRE & DevOps Memory Agent Console</title>
-    <!-- Modern Premium Typography -->
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SentinelOps: incident answers from your own runbooks</title>
+    <meta name="description" content="SentinelOps turns uptime alerts into a diagnosis and a GitHub issue, using vector search over your own runbooks in MongoDB Atlas.">
+    <meta property="og:title" content="SentinelOps">
+    <meta property="og:description" content="Uptime alert in, diagnosis and GitHub issue out. Grounded in your own runbooks.">
+    <meta property="og:type" content="website">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=3.1">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="site.css?v=4.0">
+    <script src="site.js?v=4.0"></script>
 </head>
 <body>
-    <!-- Radial Ambient Glowing Backdrops -->
-    <div class="orb orb-blue"></div>
-    <div class="orb orb-indigo"></div>
-    <div class="orb orb-purple"></div>
+    <a class="skip-link" href="#main">Skip to content</a>
 
-    <!-- Hamburger Menu Toggle (Always Visible) -->
-    <button class="hamburger-menu" id="sidebar-toggle" aria-label="Toggle sidebar">
-        <span></span>
-        <span></span>
-        <span></span>
-    </button>
-
-    <!-- Sidebar Overlay (Mobile) -->
-    <div class="sidebar-overlay" id="sidebar-overlay"></div>
-
-    <div class="app-container">
-        <!-- Sidebar Navigation -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-brand">
-                <span class="brand-logo">🚨</span>
-                <div class="brand-text">
-                    <h1>SentinelOps</h1>
-                    <span>Autonomous SRE Portal</span>
-                </div>
-            </div>
-
-            <nav class="sidebar-nav">
-                <a href="#" class="nav-item active" data-tab="home">
-                    <span class="nav-icon">🏠</span> Home
-                </a>
-                <a href="#" class="nav-item" data-tab="diagnostic-chat">
-                    <span class="nav-icon">💬</span> SRE Diagnostic Chat
-                </a>
-                <a href="#" class="nav-item" data-tab="memory-core">
-                    <span class="nav-icon">🧠</span> MongoDB Memory Core
-                </a>
-                <a href="#" class="nav-item" data-tab="runbook-ingester">
-                    <span class="nav-icon">🛡️</span> Runbook Ingester
-                </a>
-                <a href="#" class="nav-item" data-tab="incident-command">
-                    <span class="nav-icon">🚨</span> Incident Command
-                </a>
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="./" aria-label="SentinelOps home">
+                <svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>
+                SentinelOps
+            </a>
+            <nav class="site-nav" aria-label="Main">
+                <a href="#how">How it works</a>
+                <a href="#features">Features</a>
+                <a href="docs.html">Docs</a>
+                <a href="security.html">Security</a>
+                <a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">GitHub</a>
             </nav>
+            <div class="header-actions">
+                <button class="btn btn-ghost btn-icon" type="button" data-theme-toggle aria-label="Switch theme"><svg class="icon"><use href="icons.svg#moon"/></svg></button>
+                <a class="btn btn-primary btn-hide-sm" href="app.html">Open console</a>
+                <button class="btn btn-ghost btn-icon nav-toggle" type="button" data-nav-toggle aria-label="Menu" aria-expanded="false"><svg class="icon"><use href="icons.svg#menu"/></svg></button>
+            </div>
+        </div>
+    </header>
 
-            <div class="sidebar-footer">
-                <div class="user-badge">
-                    <div class="user-avatar" id="sidebar-avatar">AM</div>
-                    <div class="user-info">
-                        <span class="username" id="sidebar-username">AvishManiar21</span>
-                        <span class="user-role">SRE Engineer</span>
+    <main id="main">
+        <section class="hero">
+            <div class="container hero-grid">
+                <div>
+                    <span class="eyebrow">Incident response, grounded</span>
+                    <h1>Incident answers from your own runbooks.</h1>
+                    <p class="hero-lead">When a monitor goes down, SentinelOps finds the runbooks that match the alert, writes a diagnosis with the steps to take, and opens a GitHub issue. When the service comes back, it closes the issue.</p>
+                    <div class="hero-actions">
+                        <a class="btn btn-primary btn-lg" href="app.html">Open the console <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+                        <a class="btn btn-secondary btn-lg" href="docs.html">Read the docs</a>
+                    </div>
+                    <p class="hero-note">The live demo needs an access code. You can also add your own Gemini, Claude or OpenAI key.</p>
+                </div>
+
+                <figure class="card timeline" aria-label="Example incident timeline" style="margin:0">
+                    <div class="timeline-head">
+                        <span>checkout-api · incident timeline</span>
+                        <span class="badge">Example</span>
+                    </div>
+                    <ol>
+                        <li>
+                            <time>14:02</time>
+                            <div>
+                                <div class="t-title"><span class="badge badge-bad">Down</span> checkout-api is not responding</div>
+                                <div class="t-body">UptimeRobot · HTTP 502 Bad Gateway</div>
+                            </div>
+                        </li>
+                        <li>
+                            <time>14:02</time>
+                            <div>
+                                <div class="t-title">Runbooks matched</div>
+                                <div class="match-row"><span>Nginx Reverse Proxy Rate Limiting</span><span>86%</span></div>
+                                <div class="match-row"><span>Docker Container Restart Loop</span><span>81%</span></div>
+                                <div class="match-row"><span>Node.js Out of Memory Heap Leak</span><span>78%</span></div>
+                            </div>
+                        </li>
+                        <li>
+                            <time>14:03</time>
+                            <div>
+                                <div class="t-title">Diagnosis written</div>
+                                <div class="t-body">The upstream container is restarting. Check <code>docker logs</code> for an exit code, then raise the memory limit or fix the leak.</div>
+                            </div>
+                        </li>
+                        <li>
+                            <time>14:03</time>
+                            <div>
+                                <div class="t-title"><span class="badge badge-warn">Open</span> Issue #42 created</div>
+                                <div class="t-body">Labels: incident, critical</div>
+                            </div>
+                        </li>
+                        <li>
+                            <time>14:19</time>
+                            <div>
+                                <div class="t-title"><span class="badge badge-ok">Up</span> Service recovered, issue closed</div>
+                            </div>
+                        </li>
+                    </ol>
+                </figure>
+            </div>
+        </section>
+
+        <div class="container">
+            <div class="card status-strip" data-live-status>
+                <span class="dot" data-status-dot></span>
+                <span><strong>Live demo:</strong> <span data-status-label>Checking...</span></span>
+                <span class="status-services" data-status-services></span>
+            </div>
+        </div>
+
+        <section class="section" id="how">
+            <div class="container">
+                <div class="section-head">
+                    <span class="eyebrow">How it works</span>
+                    <h2>From alert to issue in about a minute</h2>
+                    <p>Each step is logged, and every answer lists the runbooks it used with their match scores, so you can check the reasoning.</p>
+                </div>
+                <div class="steps">
+                    <div class="step">
+                        <span class="step-num">01</span>
+                        <h3>An alert arrives</h3>
+                        <p>UptimeRobot, or any monitor that can send a webhook, posts to SentinelOps. Repeat alerts for the same monitor are grouped into one incident.</p>
+                    </div>
+                    <div class="step">
+                        <span class="step-num">02</span>
+                        <h3>Runbooks are searched</h3>
+                        <p>The alert is embedded and matched against your runbook library with MongoDB Atlas Vector Search.</p>
+                    </div>
+                    <div class="step">
+                        <span class="step-num">03</span>
+                        <h3>A diagnosis is written</h3>
+                        <p>Gemini writes the likely cause and the steps to take, using only what the matched runbooks say.</p>
+                    </div>
+                    <div class="step">
+                        <span class="step-num">04</span>
+                        <h3>The issue is tracked</h3>
+                        <p>A GitHub issue opens with the diagnosis. When the monitor reports the service is up, the issue gets a comment and closes.</p>
                     </div>
                 </div>
             </div>
-        </aside>
+        </section>
 
-        <!-- Main Window -->
-        <main class="main-content">
-            <!-- Header -->
-            <header class="app-header">
-                <div class="header-search-wrapper">
-                    <div class="header-search">
-                        <span class="search-icon">🔍</span>
-                        <input type="text" id="global-search" placeholder="Search chats, runbooks, users, or type commands...">
-                    </div>
-                    <div class="search-results" id="search-results" style="display: none;">
-                        <div class="search-results-header">
-                            <span id="search-results-title">Search Results</span>
-                            <span id="search-results-count"></span>
-                        </div>
-                        <div class="search-results-body" id="search-results-body">
-                            <!-- Results populated dynamically -->
-                        </div>
-                    </div>
+        <section class="section" id="features">
+            <div class="container">
+                <div class="section-head">
+                    <span class="eyebrow">Features</span>
+                    <h2>What is in the console</h2>
                 </div>
-                <div class="header-actions">
-                    <div class="credit-status-badge">
-                        <span class="credit-dot"></span>
-                        <span class="status-text">System Status: Monitoring</span>
-                    </div>
-                    <div style="position: relative;">
-                        <button class="icon-button notification-btn" id="notification-btn">
-                            🔔
-                            <span class="pulse-badge" id="notification-badge"></span>
-                        </button>
-                        <div class="notification-panel" id="notification-panel" style="display: none;">
-                            <div class="notification-panel-header">
-                                <h3>Notifications</h3>
-                                <span style="font-size: 0.75rem; color: var(--text-tertiary);" id="notification-count"></span>
-                            </div>
-                            <div class="notification-panel-body" id="notification-panel-body">
-                                <!-- Notifications will be populated here -->
-                            </div>
-                        </div>
-                    </div>
+                <div class="features">
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#activity"/></svg></div>
+                        <h3>Live incidents</h3>
+                        <p>Every alert with its status, matched runbooks, diagnosis and linked issue. Send a test alert to watch the whole pipeline run.</p>
+                    </article>
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#chat"/></svg></div>
+                        <h3>Diagnostic chat</h3>
+                        <p>Ask about an outage in plain words. The agent searches the runbooks before it answers and shows which ones it used.</p>
+                    </article>
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#book"/></svg></div>
+                        <h3>Your runbook library</h3>
+                        <p>Paste a runbook and it is embedded (768 dimensions) and searchable straight away. 17 SRE runbooks are loaded to start.</p>
+                    </article>
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#key"/></svg></div>
+                        <h3>Bring your own model</h3>
+                        <p>Add a Gemini, Claude or OpenAI key and pick any chat model that key can use. The key stays in your browser.</p>
+                    </article>
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#database"/></svg></div>
+                        <h3>Read-only database access</h3>
+                        <p>Through the MongoDB MCP server the agent can count, find and aggregate records, but can never write or drop them.</p>
+                    </article>
+                    <article class="card feature">
+                        <div class="feature-icon"><svg class="icon"><use href="icons.svg#shield"/></svg></div>
+                        <h3>Guardrails</h3>
+                        <p>An access code for the API, a secret for webhooks, and per-visitor and daily limits on AI calls.</p>
+                    </article>
                 </div>
-            </header>
+            </div>
+        </section>
 
-            <!-- TAB 0: HOME -->
-            <section class="tab-pane active" id="home">
-                <!-- Hero Section -->
-                <div class="home-hero">
-                    <div class="hero-content">
-                        <div class="hero-badge">Google Cloud Rapid Agent Hackathon 2026</div>
-                        <h1 class="hero-title">SentinelOps</h1>
-                        <p class="hero-subtitle">Grounded SRE Answers from MongoDB Atlas Vector Search</p>
-                        <p class="hero-description">
-                            AI-powered incident diagnosis combining <span class="highlight">MongoDB Atlas Vector Search</span>,
-                            <span class="highlight">Gemini 4</span>, and real <span class="highlight">UptimeRobot</span> alerts for factually-grounded responses backed by your runbook library.
-                        </p>
-                        <div class="hero-cta">
-                            <button class="cta-primary" onclick="document.querySelector('[data-tab=diagnostic-chat]').click()">
-                                <span>Try Live Demo</span>
-                                <span class="cta-arrow">→</span>
-                            </button>
-                            <button class="cta-secondary" onclick="document.querySelector('[data-tab=memory-core]').click()">
-                                <span>View MongoDB Data</span>
-                            </button>
-                        </div>
+        <section class="section">
+            <div class="container split">
+                <div>
+                    <div class="section-head" style="margin-bottom:20px">
+                        <span class="eyebrow">Connect a monitor</span>
+                        <h2>One webhook, any monitor</h2>
+                        <p>Point UptimeRobot, or anything that can send JSON, at the alert endpoint. A "Down" alert opens an incident; an "Up" alert resolves it.</p>
                     </div>
+                    <a class="btn btn-secondary" href="docs.html#uptimerobot">Set up UptimeRobot <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
                 </div>
-
-                <!-- Feature Cards -->
-                <div class="feature-grid">
-                    <div class="feature-card">
-                        <div class="feature-icon">🔍</div>
-                        <h3 class="feature-title">Semantic Vector Search</h3>
-                        <p class="feature-description">
-                            768-dimensional embeddings enable semantic matching of incidents to relevant runbooks with cosine similarity scoring.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">🧠</div>
-                        <h3 class="feature-title">AI Memory Synthesis</h3>
-                        <p class="feature-description">
-                            Gemini automatically generates personalized user profiles by analyzing conversation history and context patterns.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">📚</div>
-                        <h3 class="feature-title">Transparent Grounding</h3>
-                        <p class="feature-description">
-                            Every response shows which runbooks were used with exact similarity scores—no hallucinations, just facts.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">⚡</div>
-                        <h3 class="feature-title">Alert → Diagnosis → GitHub Issue</h3>
-                        <p class="feature-description">
-                            UptimeRobot alerts are diagnosed against the runbooks and tracked as GitHub issues that close themselves when the service recovers.
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Stats Section -->
-                <div class="stats-section">
-                    <div class="stat-item">
-                        <div class="stat-value">768</div>
-                        <div class="stat-label">Embedding Dimensions</div>
-                    </div>
-                    <div class="stat-divider"></div>
-                    <div class="stat-item">
-                        <div class="stat-value">19</div>
-                        <div class="stat-label">SRE Runbooks</div>
-                    </div>
-                    <div class="stat-divider"></div>
-                    <div class="stat-item">
-                        <div class="stat-value">2</div>
-                        <div class="stat-label">Gemini Models</div>
-                    </div>
-                    <div class="stat-divider"></div>
-                    <div class="stat-item">
-                        <div class="stat-value">Cosine</div>
-                        <div class="stat-label">Similarity Scoring</div>
-                    </div>
-                </div>
-
-                <!-- Tech Stack -->
-                <div class="tech-stack-section">
-                    <h2 class="section-title">Powered By</h2>
-                    <div class="tech-grid">
-                        <div class="tech-item">
-                            <div class="tech-icon">🍃</div>
-                            <div class="tech-name">MongoDB Atlas</div>
-                        </div>
-                        <div class="tech-item">
-                            <div class="tech-icon">✨</div>
-                            <div class="tech-name">Gemini 4</div>
-                        </div>
-                        <div class="tech-item">
-                            <div class="tech-icon">🔌</div>
-                            <div class="tech-name">MongoDB MCP (read-only)</div>
-                        </div>
-                        <div class="tech-item">
-                            <div class="tech-icon">☁️</div>
-                            <div class="tech-name">Render</div>
-                        </div>
-                        <div class="tech-item">
-                            <div class="tech-icon">📡</div>
-                            <div class="tech-name">UptimeRobot + GitHub Issues</div>
-                        </div>
-                        <div class="tech-item">
-                            <div class="tech-icon">🐍</div>
-                            <div class="tech-name">Flask + Python</div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- TAB 1: INCIDENT COMMAND -->
-            <section class="tab-pane" id="incident-command">
-                <div class="dashboard-grid">
-                    <!-- Observability Alerts Card -->
-                    <div class="glass-card alerts-card">
-                        <h2 class="card-title">🚨 Incidents <span class="simulation-badge" style="background:rgba(16,185,129,.15);color:#10b981">LIVE · UptimeRobot</span></h2>
-                        <p class="section-desc">Real alerts from UptimeRobot monitors. Each one is diagnosed against the runbooks in MongoDB Atlas and tracked as a GitHub issue.</p>
-                        <div class="incidents-list" id="incidents-list">
-                            <p class="section-desc">Loading incidents...</p>
-                        </div>
-                    </div>
-
-                    <!-- System Overview Metrics -->
-                    <div class="glass-card metrics-card">
-                        <h2 class="card-title">📈 Live System Performance Metrics <span class="simulation-badge">DEMO DATA</span></h2>
-                        <div class="metrics-grid">
-                            <div class="metric-box">
-                                <span class="metric-label">CPU LOAD</span>
-                                <span class="metric-val text-error" id="metric-cpu">98.4%</span>
-                            </div>
-                            <div class="metric-box">
-                                <span class="metric-label">NET LATENCY</span>
-                                <span class="metric-val text-warning">1420ms</span>
-                            </div>
-                            <div class="metric-box">
-                                <span class="metric-label">ACTIVE THREADS</span>
-                                <span class="metric-val">1,242</span>
-                            </div>
-                            <div class="metric-box">
-                                <span class="metric-label">API ERROR RATE</span>
-                                <span class="metric-val text-error">4.2%</span>
-                            </div>
-                        </div>
-
-                        <!-- Autonomous Agent Status -->
-                        <div class="agent-status-box">
-                            <div class="agent-status-header">
-                                <span class="agent-dot animate-pulse"></span>
-                                <strong>SentinelOps SRE Agent: STANDBY</strong>
-                            </div>
-                            <p>Waiting for monitoring alerts. When a monitor goes down, the agent diagnoses it and opens a GitHub issue; when it recovers, the issue is closed.</p>
-                        </div>
-
-                        <!-- Webhook Alert Tester -->
-                        <div class="glass-card webhook-tester-card">
-                            <h3 class="card-title">🔔 Webhook Alert Tester</h3>
-                            <p class="webhook-description">Send a test alert through the real pipeline: diagnosis, MongoDB incident and GitHub issue. Send "Up" afterwards to resolve it.</p>
-                            <div class="webhook-url-display">
-                                <strong>Endpoint:</strong>
-                                <code id="webhook-url">Loading...</code>
-                            </div>
-                            <button class="primary-btn btn-sm" id="test-webhook-btn">Send Test "Down" Alert</button>
-                            <button class="primary-btn btn-sm" id="test-webhook-up-btn">Send Test "Up" Alert</button>
-                            <div class="webhook-response" id="webhook-response" style="display: none;">
-                                <h4>Response:</h4>
-                                <pre id="webhook-response-text"></pre>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- TAB 2: DIAGNOSTIC CHAT CONSOLE -->
-            <section class="tab-pane" id="diagnostic-chat">
-                <div class="split-view">
-                    <!-- Chat Container -->
-                    <div class="glass-card chat-card">
-                        <div class="card-header-with-controls">
-                            <h2 class="card-title">💬 SentinelOps Diagnostic Chat</h2>
-                            <div class="model-selector-container">
-                                <div class="model-selector-wrapper">
-                                    <label for="user-id-input" class="model-label">
-                                        <span class="model-label-icon">👤</span>
-                                        User ID
-                                    </label>
-                                    <input
-                                        type="text"
-                                        id="user-id-input"
-                                        class="user-id-input"
-                                        placeholder="Enter user ID..."
-                                        value="AvishManiar21"
-                                    />
-                                </div>
-                                <div class="model-selector-wrapper">
-                                    <label for="model-selector" class="model-label">
-                                        <span class="model-label-icon">🤖</span>
-                                        AI Model
-                                    </label>
-                                    <select id="model-selector" class="model-dropdown">
-                                        <optgroup label="Free demo models">
-                                            <option value="server:gemini-4-hydrogen" selected>Gemini 4 Hydrogen (fast)</option>
-                                            <option value="server:gemini-3.5-flash">Gemini 3.5 Flash (alternative)</option>
-                                        </optgroup>
-                                    </select>
-                                    <div class="model-description" id="model-description">
-                                        Free demo model
-                                    </div>
-                                    <button type="button" id="open-keys-btn" class="secondary-btn" style="margin-top:6px;font-size:.8rem;padding:4px 10px;" title="Use your own Gemini, Claude or OpenAI key">🔑 Own API key</button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="chat-messages" id="chat-messages-container">
-                            <div class="message agent">
-                                <div class="message-bubble">
-                                    System initialized. I am <strong>SentinelOps</strong>, your autonomous SRE Agent. 
-                                    I am connected to your live <strong>MongoDB Atlas</strong> database for operational memory. 
-                                    I can diagnose incidents, search running manuals, or write automated bug fixes.
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Thinking Terminal Logs -->
-                        <div class="terminal-logs-container" id="terminal-logs-area">
-                            <div class="logs-header">
-                                <span>Agent Decisional Traces (Observability & LLM reasoning)</span>
-                                <span class="logs-dot"></span>
-                            </div>
-                            <div class="logs-body" id="live-terminal-logs">
-                                <div class="log-line text-muted">[sys] Observability hooks initialized. Listening on port 8080...</div>
-                            </div>
-                        </div>
-
-                        <div class="chat-input-bar">
-                            <input type="text" id="chat-user-input" placeholder="Ask Gemini to run diagnostics or search SRE runbooks...">
-                            <button class="primary-btn" id="send-chat-btn">Send ➔</button>
-                        </div>
-                    </div>
-
-                    <!-- GitHub Issues Panel -->
-                    <div class="glass-card code-hotfix-card">
-                        <h2 class="card-title">🐙 GitHub Issues Opened by the Agent</h2>
-                        <p class="section-desc">Every incident becomes an issue with the diagnosis and the matched runbooks.</p>
-                        <div class="incidents-list" id="issues-list">
-                            <p class="section-desc">Loading...</p>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- TAB 3: MONGODB MEMORY CORE -->
-            <section class="tab-pane" id="memory-core">
-                <div class="glass-card memory-full-card">
-                    <h2 class="card-title">🧠 MongoDB Atlas Memory Brain</h2>
-                    <p class="section-desc">SentinelOps uses a unified MongoDB Atlas cluster to store long-term contextual memories, incident histories, and dense vector embeddings side-by-side.</p>
-                    
-                    <div class="tabs-subnav">
-                        <button class="sub-tab active" data-subtab="col-users">🍃 SRE Profiles</button>
-                        <button class="sub-tab" data-subtab="col-sessions">🕒 Incident Sessions</button>
-                        <button class="sub-tab" data-subtab="col-vectors">🔗 Vector Runbooks</button>
-                    </div>
-
-                    <!-- Subtab: Users -->
-                    <div class="subtab-pane active" id="col-users">
-                        <div id="db-user-data">
-                            <!-- Live data loaded from MongoDB Atlas -->
-                        </div>
-                    </div>
-
-                    <!-- Subtab: Sessions -->
-                    <div class="subtab-pane" id="col-sessions">
-                        <div id="sessions-list-container">
-                            <!-- Live chat sessions loaded from MongoDB Atlas -->
-                        </div>
-                    </div>
-
-                    <!-- Subtab: Vectors -->
-                    <div class="subtab-pane" id="col-vectors">
-                        <div class="vector-search-header">
-                            <strong>Active Vector Index:</strong> <code>vector_index</code> (Similarity: Cosine, Dimensions: 768)
-                        </div>
-                        <div id="vectors-list-container">
-                            <div class="db-document">
-                                <div class="doc-header">
-                                    <span class="doc-id">id: "vec_sre_001"</span>
-                                    <span class="doc-tag">Collection: knowledge_vectors</span>
-                                </div>
-                                <pre class="doc-body">
+<pre class="code-block" aria-label="Example webhook request"><span class="subtle"># POST /api/webhook/alert?secret=…</span>
 {
-  "title": "SRE Incident Response Protocol",
-  "content": "SRE Incident Response Protocol - Phase 4. When an observability tool (such as Dynatrace) triggers a webhook alert indicating high server latency or an active CPU spike, the SRE Incident Agent must immediately execute log analysis, identify the breaking commit in the codebase, write a hotfix, and automatically open a GitLab Merge Request containing the code resolution.",
-  "embedding": [0.0827, -0.0152, 0.1042, 0.0516, -0.1192, 0.0234, ... (768 dimensions)]
-}</pre>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
+  "monitor": "checkout-api",
+  "url": "https://shop.example.com/health",
+  "alert_type": "Down",
+  "details": "HTTP 502 - Bad Gateway",
+  "source": "uptimerobot"
+}
 
-            <!-- TAB 4: RUNBOOK INGESTER -->
-            <section class="tab-pane" id="runbook-ingester">
-                <div class="glass-card indexer-layout">
-                    <h2 class="card-title">🛡️ System Grounding Runbook Ingester</h2>
-                    <p class="section-desc">Upload, partition, and embed enterprise SRE runbooks, deployment guides, or troubleshooting wikis directly into your MongoDB Atlas Vector Search Database.</p>
-                    
-                    <div class="indexer-grid">
-                        <div class="indexer-form">
-                            <div class="form-group">
-                                <label for="manual-title">Runbook/Wiki Title</label>
-                                <input type="text" id="manual-title" placeholder="e.g. MongoDB Connection Fault Recovery Guide">
-                            </div>
-                            <div class="form-group">
-                                <label for="manual-content">Runbook Document Content</label>
-                                <textarea id="manual-content" rows="6" placeholder="Enter instructions or technical guides that you want Gemini SRE to retrieve using Vector Search..."></textarea>
-                            </div>
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label for="chunk-slider">Chunk Size Limit</label>
-                                    <input type="range" id="chunk-slider" min="100" max="500" value="250" class="slider">
-                                    <div class="slider-val"><span id="slider-out">250</span> characters</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="vector-model-select">Embed Model</label>
-                                    <select id="vector-model-select">
-                                        <option value="gecko-004">gemini-embedding-2 (Google)</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <button class="primary-btn pulse-glow" id="embed-submit-btn">Embed & Upload to MongoDB Atlas</button>
-                        </div>
-
-                        <!-- Processing Simulation Terminal -->
-                        <div class="indexer-animation-card">
-                            <div class="terminal-box">
-                                <div class="terminal-header">
-                                    <div class="terminal-dot red"></div>
-                                    <div class="terminal-dot yellow"></div>
-                                    <div class="terminal-dot green"></div>
-                                    <span class="terminal-title">Vector Generator Pipelines</span>
-                                </div>
-                                <div class="terminal-body text-monospace" id="indexer-terminal-screen">
-                                    <div class="text-success">[sys] Embedding pipeline initial and offline. Ready for text runbooks...</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-        </main>
-    </div>
-
-    <script src="config.js?v=3.0"></script>
-    <script src="app.js?v=3.3"></script>
-
-    <!-- Access Code Gate -->
-    <div id="access-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,20,.85);backdrop-filter:blur(6px);align-items:center;justify-content:center;">
-        <form id="access-form" class="glass-card" style="max-width:420px;width:90%;padding:28px;">
-            <h2 class="card-title">🔐 SentinelOps demo access</h2>
-            <p class="section-desc">This live demo uses a real AI quota, so it needs an access code. If you got this link from Avish, the code is in the same message.</p>
-            <input id="access-input" type="password" autocomplete="off" placeholder="Access code" class="user-id-input" style="width:100%;margin:12px 0;">
-            <p id="access-error" style="color:#f87171;min-height:1.2em;margin:0 0 10px;"></p>
-            <button type="submit" class="primary-btn" style="width:100%;">Enter</button>
-        </form>
-    </div>
-
-    <!-- Bring your own key: Gemini, Claude or OpenAI -->
-    <div id="keys-modal" style="display:none;position:fixed;inset:0;z-index:9998;background:rgba(5,8,20,.85);backdrop-filter:blur(6px);align-items:center;justify-content:center;">
-        <form id="keys-form" class="glass-card" style="max-width:480px;width:92%;padding:28px;">
-            <h2 class="card-title">🔑 Your own API key</h2>
-            <p class="section-desc">Add a Gemini, Claude or OpenAI key to chat with any model that key can use, with no demo limits. The key stays in this browser and is sent only with your own requests; the server never stores it.</p>
-            <label for="keys-provider" class="model-label" style="margin-top:12px;">Provider</label>
-            <select id="keys-provider" class="model-dropdown" style="width:100%;margin:6px 0 10px;">
-                <option value="anthropic">Claude (Anthropic)</option>
-                <option value="openai">OpenAI</option>
-                <option value="gemini">Gemini (Google AI Studio)</option>
-            </select>
-            <input id="keys-input" type="password" autocomplete="off" placeholder="Paste your API key" class="user-id-input" style="width:100%;margin:0 0 6px;">
-            <p id="keys-hint" class="section-desc" style="font-size:.8rem;margin:0 0 8px;"></p>
-            <p id="keys-status" style="min-height:1.2em;margin:0 0 10px;"></p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="submit" class="primary-btn" style="flex:1;">Save and load models</button>
-                <button type="button" id="keys-remove" class="secondary-btn">Remove key</button>
-                <button type="button" id="keys-close" class="secondary-btn">Close</button>
+<span class="subtle"># 202 Accepted</span>
+{ "status": "accepted", "action": "created",
+  "incident_id": "6b2d…" }</pre>
             </div>
-            <div id="keys-saved" class="section-desc" style="font-size:.8rem;margin-top:12px;"></div>
-        </form>
-    </div>
+        </section>
+
+        <section class="section">
+            <div class="container split">
+                <div class="section-head" style="margin-bottom:0">
+                    <span class="eyebrow">Security</span>
+                    <h2>Built to be shown in public</h2>
+                    <p>The live demo runs on a real database and real AI quota, so it is locked down by default.</p>
+                    <div class="provider-row"><a class="btn btn-secondary" href="security.html">Security and data</a></div>
+                </div>
+                <ul class="check-list">
+                    <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Read-only AI tools.</strong> The MCP server runs in read-only mode, and the app also blocks any pipeline stage that writes.</span></li>
+                    <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Your key is not stored.</strong> A key you add is sent only with your own requests and never saved or logged on the server.</span></li>
+                    <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Webhooks need a secret.</strong> Alerts without the shared secret are rejected before any AI runs.</span></li>
+                    <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Limits on AI calls.</strong> Five a minute per visitor and a daily cap on the shared key.</span></li>
+                </ul>
+            </div>
+        </section>
+
+        <div class="container">
+            <div class="card cta-band">
+                <div>
+                    <h2>See it with a real alert</h2>
+                    <p>Open the console, send a test "Down" alert, and watch it get diagnosed.</p>
+                </div>
+                <a class="btn btn-primary btn-lg" href="app.html#incidents">Open the console <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+            </div>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            <div class="footer-grid">
+                <div>
+                    <a class="brand" href="./"><svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>SentinelOps</a>
+                    <p style="margin-top:10px;max-width:26em">An incident response agent grounded in your own runbooks. Built with MongoDB Atlas, Gemini, Flask and Render.</p>
+                </div>
+                <div>
+                    <h4>Product</h4>
+                    <ul>
+                        <li><a href="app.html">Console</a></li>
+                        <li><a href="#how">How it works</a></li>
+                        <li><a href="#features">Features</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4>Resources</h4>
+                    <ul>
+                        <li><a href="docs.html">Documentation</a></li>
+                        <li><a href="docs.html#api">API reference</a></li>
+                        <li><a href="security.html">Security and data</a></li>
+                    </ul>
+                </div>
+                <div>
+                    <h4>Project</h4>
+                    <ul>
+                        <li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">Source code</a></li>
+                        <li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus/issues" rel="noopener">Report a problem</a></li>
+                    </ul>
+                </div>
+            </div>
+            <p class="footer-note">© <span data-year></span> Avish Maniar. Released under the MIT License.</p>
+        </div>
+    </footer>
 </body>
 </html>

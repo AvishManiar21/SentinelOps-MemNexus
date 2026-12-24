@@ -97,7 +97,8 @@ def test_failed_diagnosis_still_opens_issue(setup):
     service = incidents.IncidentService(db, broken, logging.getLogger("t"))
     service.receive(UPTIMEROBOT_DOWN, background=False)
     doc = db.incidents.find_one()
-    assert doc["status"] == "open" and "429 quota" in doc["diagnosis"]
+    assert doc["status"] == "open" and "quota" in doc["diagnosis"] and "429" not in doc["diagnosis"]
+    assert "429 quota" in doc["diagnosis_error"]
     assert calls and calls[0][1].endswith("/issues")
 
 

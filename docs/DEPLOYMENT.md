@@ -11,12 +11,11 @@ GitHub Pages has been automatically configured via GitHub CLI. The frontend is n
 ### How It Works
 - The frontend automatically detects the environment
 - **Local development**: Uses `http://localhost:5000`
-- **GitHub Pages**: Uses `https://sentinelops-api-782741881130.us-central1.run.app`
+- **GitHub Pages**: Uses `https://sentinelops-api-xrjl.onrender.com`
 
 ### Configuration
 All environment detection is handled in:
-- `config.js` - Global configuration
-- `app.js` - Automatic API endpoint resolution
+- `site.js` - Picks the API address and exposes it as `window.SENTINEL_API`
 
 ## ☁️ Cloud Run (Backend API)
 

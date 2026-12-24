@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Console · SentinelOps</title>
+    <meta name="description" content="SentinelOps console: incidents, diagnostic chat, runbooks and database.">
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="site.css?v=4.0">
+    <link rel="stylesheet" href="console.css?v=4.0">
+    <script src="site.js?v=4.0"></script>
+</head>
+<body class="console">
+    <a class="skip-link" href="#view-root">Skip to content</a>
+
+    <div class="shell">
+        <aside class="sidebar" id="sidebar" aria-label="Console navigation">
+            <a class="brand sidebar-brand" href="./">
+                <svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>
+                SentinelOps
+            </a>
+            <nav class="side-nav">
+                <a href="#overview" data-view-link="overview"><svg class="icon"><use href="icons.svg#layers"/></svg>Overview</a>
+                <a href="#incidents" data-view-link="incidents"><svg class="icon"><use href="icons.svg#activity"/></svg>Incidents<span class="nav-count" id="nav-open-count" hidden></span></a>
+                <a href="#chat" data-view-link="chat"><svg class="icon"><use href="icons.svg#chat"/></svg>Chat</a>
+                <a href="#runbooks" data-view-link="runbooks"><svg class="icon"><use href="icons.svg#book"/></svg>Runbooks</a>
+                <a href="#database" data-view-link="database"><svg class="icon"><use href="icons.svg#database"/></svg>Database</a>
+            </nav>
+            <div class="sidebar-foot">
+                <a class="side-link" href="docs.html"><svg class="icon"><use href="icons.svg#info"/></svg>Documentation</a>
+                <button class="profile-chip" type="button" id="profile-btn" title="Change profile ID">
+                    <span class="avatar" id="profile-avatar">AM</span>
+                    <span class="profile-text"><span class="profile-label">Profile</span><span class="profile-id" id="profile-id">AvishManiar21</span></span>
+                </button>
+            </div>
+        </aside>
+        <div class="sidebar-scrim" id="sidebar-scrim"></div>
+
+        <div class="main">
+            <header class="topbar">
+                <button class="btn btn-ghost btn-icon menu-btn" type="button" id="menu-btn" aria-label="Open navigation"><svg class="icon"><use href="icons.svg#sidebar"/></svg></button>
+                <h1 class="topbar-title" id="view-title">Overview</h1>
+
+                <div class="search" id="search">
+                    <svg class="icon search-icon"><use href="icons.svg#search"/></svg>
+                    <input class="input search-input" id="search-input" type="search" placeholder="Search runbooks, chats, profiles" aria-label="Search" autocomplete="off">
+                    <kbd class="search-kbd">/</kbd>
+                    <div class="popover search-results" id="search-results" role="listbox" hidden></div>
+                </div>
+
+                <div class="topbar-actions">
+                    <button class="status-pill" type="button" id="status-btn" aria-haspopup="dialog">
+                        <span class="dot" id="status-dot"></span><span id="status-label">Checking</span>
+                    </button>
+                    <div class="popover status-popover" id="status-popover" hidden>
+                        <div class="popover-head">Service health <span class="subtle" id="status-checked"></span></div>
+                        <ul class="service-list" id="service-list"></ul>
+                    </div>
+
+                    <button class="btn btn-ghost btn-icon bell" type="button" id="bell-btn" aria-label="Notifications" aria-haspopup="dialog">
+                        <svg class="icon"><use href="icons.svg#bell"/></svg><span class="bell-dot" id="bell-dot" hidden></span>
+                    </button>
+                    <div class="popover bell-popover" id="bell-popover" hidden>
+                        <div class="popover-head">Notifications <button class="link-btn" type="button" id="mark-read">Mark all read</button></div>
+                        <div id="bell-list"></div>
+                    </div>
+
+                    <button class="btn btn-ghost btn-icon" type="button" data-theme-toggle aria-label="Switch theme"><svg class="icon"><use href="icons.svg#moon"/></svg></button>
+                </div>
+            </header>
+
+            <main id="view-root" class="views">
+                <!-- Overview -->
+                <section class="view" id="view-overview" data-title="Overview" hidden>
+                    <div class="stats">
+                        <a class="card stat" href="#incidents"><span class="stat-label">Open incidents</span><span class="stat-value" id="stat-open">–</span><span class="stat-foot" id="stat-open-foot">&nbsp;</span></a>
+                        <a class="card stat" href="#runbooks"><span class="stat-label">Runbooks</span><span class="stat-value" id="stat-runbooks">–</span><span class="stat-foot">In the vector index</span></a>
+                        <a class="card stat" href="#database"><span class="stat-label">Chats stored</span><span class="stat-value" id="stat-sessions">–</span><span class="stat-foot">In MongoDB Atlas</span></a>
+                        <a class="card stat" href="#database"><span class="stat-label">Profiles</span><span class="stat-value" id="stat-users">–</span><span class="stat-foot">With a memory summary</span></a>
+                    </div>
+
+                    <div class="grid-2">
+                        <div class="card">
+                            <div class="card-head">
+                                <h2>Recent incidents</h2>
+                                <a class="btn btn-ghost btn-sm" href="#incidents">View all <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+                            </div>
+                            <div id="overview-incidents" class="list"></div>
+                        </div>
+                        <div class="stack">
+                            <div class="card card-pad">
+                                <h2 class="h-sm">Try it</h2>
+                                <div class="quick-actions">
+                                    <button class="quick" type="button" data-action="test-down"><svg class="icon"><use href="icons.svg#alert"/></svg><span><strong>Send a test alert</strong><span>Runs the full pipeline on a fake outage</span></span></button>
+                                    <a class="quick" href="#chat"><svg class="icon"><use href="icons.svg#chat"/></svg><span><strong>Ask the agent</strong><span>Answers grounded in the runbooks</span></span></a>
+                                    <button class="quick" type="button" data-action="add-runbook"><svg class="icon"><use href="icons.svg#plus"/></svg><span><strong>Add a runbook</strong><span>Embedded and searchable right away</span></span></button>
+                                </div>
+                            </div>
+                            <div class="card card-pad">
+                                <h2 class="h-sm">Service health</h2>
+                                <ul class="service-list" id="overview-services"></ul>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Incidents -->
+                <section class="view" id="view-incidents" data-title="Incidents" hidden>
+                    <div class="view-head">
+                        <div>
+                            <p class="muted">Alerts from UptimeRobot, each diagnosed against the runbooks. <span id="github-note"></span></p>
+                        </div>
+                        <div class="row-actions">
+                            <button class="btn btn-secondary" type="button" data-action="test-up"><svg class="icon"><use href="icons.svg#check"/></svg>Mark as recovered</button>
+                            <button class="btn btn-primary" type="button" data-action="test-down"><svg class="icon"><use href="icons.svg#alert"/></svg>Send test alert</button>
+                        </div>
+                    </div>
+
+                    <div class="toolbar">
+                        <div class="segmented" role="tablist" aria-label="Filter incidents">
+                            <button type="button" role="tab" class="active" data-filter="all">All</button>
+                            <button type="button" role="tab" data-filter="open">Open</button>
+                            <button type="button" role="tab" data-filter="resolved">Resolved</button>
+                        </div>
+                        <button class="btn btn-ghost btn-sm" type="button" id="incidents-refresh"><svg class="icon"><use href="icons.svg#refresh"/></svg>Refresh</button>
+                    </div>
+
+                    <div class="card"><div id="incident-list" class="list"></div></div>
+
+                    <div class="card card-pad webhook-box">
+                        <div>
+                            <h2 class="h-sm">Webhook endpoint</h2>
+                            <p class="muted small">Point UptimeRobot or any monitor here, with your webhook secret. <a href="docs.html#uptimerobot">Setup guide</a></p>
+                        </div>
+                        <div class="copy-field">
+                            <code id="webhook-url"></code>
+                            <button class="btn btn-ghost btn-icon btn-sm" type="button" data-copy="#webhook-url" aria-label="Copy URL"><svg class="icon"><use href="icons.svg#copy"/></svg></button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Chat -->
+                <section class="view view-chat" id="view-chat" data-title="Chat" hidden>
+                    <div class="chat-layout">
+                        <div class="card chat-panel">
+                            <div class="chat-scroll" id="chat-scroll">
+                                <div class="chat-empty" id="chat-empty">
+                                    <h2>Ask about an outage</h2>
+                                    <p class="muted">The agent searches the runbook library before it answers, and lists the runbooks it used.</p>
+                                    <div class="suggestions">
+                                        <button type="button" class="suggestion">Our Redis cache is evicting keys and connections are maxed out. What should I check?</button>
+                                        <button type="button" class="suggestion">A Kubernetes pod is in CrashLoopBackOff. Walk me through it.</button>
+                                        <button type="button" class="suggestion">Our SSL certificate expired overnight. How do I fix it and stop it happening again?</button>
+                                        <button type="button" class="suggestion">How many incidents are in the database right now?</button>
+                                    </div>
+                                </div>
+                                <div id="chat-messages" class="messages" aria-live="polite"></div>
+                            </div>
+
+                            <form class="composer" id="chat-form">
+                                <textarea class="composer-input" id="chat-input" rows="1" placeholder="Describe the problem" aria-label="Message"></textarea>
+                                <div class="composer-bar">
+                                    <div class="composer-left">
+                                        <label class="sr-only" for="model-select">Model</label>
+                                        <select class="select select-sm" id="model-select">
+                                            <optgroup label="Free demo models">
+                                                <option value="server:gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+                                                <option value="server:gemini-3.5-flash">Gemini 3.5 Flash</option>
+                                            </optgroup>
+                                        </select>
+                                        <button class="btn btn-ghost btn-sm" type="button" id="keys-btn"><svg class="icon"><use href="icons.svg#key"/></svg>Use your own key</button>
+                                    </div>
+                                    <div class="composer-right">
+                                        <span class="subtle small hide-sm"><kbd>Enter</kbd> to send, <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+                                        <button class="btn btn-primary btn-sm" type="submit" id="chat-send"><svg class="icon"><use href="icons.svg#send"/></svg>Send</button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+
+                        <aside class="card activity" aria-label="Agent activity">
+                            <div class="card-head"><h2>Activity</h2><button class="btn btn-ghost btn-sm" type="button" id="activity-clear">Clear</button></div>
+                            <ol class="activity-log" id="activity-log"></ol>
+                        </aside>
+                    </div>
+                </section>
+
+                <!-- Runbooks -->
+                <section class="view" id="view-runbooks" data-title="Runbooks" hidden>
+                    <div class="view-head">
+                        <p class="muted">The library the agent searches. Each runbook is stored with a 768-dimension embedding in <code>knowledge_vectors</code>.</p>
+                        <div class="row-actions">
+                            <button class="btn btn-primary" type="button" data-action="add-runbook"><svg class="icon"><use href="icons.svg#plus"/></svg>Add runbook</button>
+                        </div>
+                    </div>
+                    <div class="toolbar">
+                        <input class="input filter-input" id="runbook-filter" type="search" placeholder="Filter by title or text" aria-label="Filter runbooks">
+                        <span class="subtle small" id="runbook-count"></span>
+                    </div>
+                    <div class="card"><div id="runbook-list" class="list"></div></div>
+                </section>
+
+                <!-- Database -->
+                <section class="view" id="view-database" data-title="Database" hidden>
+                    <div class="view-head">
+                        <p class="muted">A read-only view of MongoDB Atlas, database <code>memnexus_db</code>. Newest records first.</p>
+                        <div class="row-actions">
+                            <button class="btn btn-secondary" type="button" id="db-refresh"><svg class="icon"><use href="icons.svg#refresh"/></svg>Refresh</button>
+                        </div>
+                    </div>
+                    <div class="toolbar">
+                        <div class="segmented" role="tablist" aria-label="Collection">
+                            <button type="button" role="tab" class="active" data-collection="sessions">Chat sessions</button>
+                            <button type="button" role="tab" data-collection="users">Profiles</button>
+                        </div>
+                    </div>
+                    <div class="card"><div id="db-list" class="list"></div></div>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+
+    <!-- Access code -->
+    <div class="modal-backdrop" id="access-modal" role="dialog" aria-modal="true" aria-labelledby="access-title">
+        <form class="modal" id="access-form">
+            <h2 id="access-title">Enter the access code</h2>
+            <p class="muted small">The live demo uses a real database and AI quota, so it needs a code. If you were sent this link, the code came with it.</p>
+            <div class="field" style="margin-top:16px">
+                <label class="label" for="access-input">Access code</label>
+                <input class="input" id="access-input" type="password" autocomplete="off" required>
+            </div>
+            <p class="form-message" id="access-message"></p>
+            <div class="modal-actions">
+                <a class="btn btn-ghost" href="./">Back to the site</a>
+                <button class="btn btn-primary" type="submit" id="access-submit">Continue</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Own API key -->
+    <div class="modal-backdrop" id="keys-modal" role="dialog" aria-modal="true" aria-labelledby="keys-title">
+        <form class="modal" id="keys-form">
+            <h2 id="keys-title">Use your own API key</h2>
+            <p class="muted small">Chat with any model your key can use, with no demo limits. The key stays in this browser and is sent only with your own requests. <a href="security.html#keys">How keys are handled</a></p>
+            <div class="field" style="margin-top:16px">
+                <label class="label" for="keys-provider">Provider</label>
+                <select class="select" id="keys-provider">
+                    <option value="anthropic">Claude (Anthropic)</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="gemini">Gemini (Google AI Studio)</option>
+                </select>
+            </div>
+            <div class="field" style="margin-top:12px">
+                <label class="label" for="keys-input">API key</label>
+                <input class="input mono" id="keys-input" type="password" autocomplete="off" spellcheck="false">
+                <span class="hint" id="keys-hint"></span>
+            </div>
+            <p class="form-message" id="keys-message"></p>
+            <p class="hint" id="keys-saved"></p>
+            <div class="modal-actions">
+                <button class="btn btn-danger" type="button" id="keys-remove" style="margin-right:auto">Remove key</button>
+                <button class="btn btn-ghost" type="button" data-close>Close</button>
+                <button class="btn btn-primary" type="submit" id="keys-submit">Check and add models</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Add runbook -->
+    <div class="modal-backdrop" id="runbook-modal" role="dialog" aria-modal="true" aria-labelledby="runbook-title">
+        <form class="modal modal-wide" id="runbook-form">
+            <h2 id="runbook-title">Add a runbook</h2>
+            <p class="muted small">Cover one failure: what it looks like, how to confirm it, and the steps to fix it.</p>
+            <div class="field" style="margin-top:16px">
+                <label class="label" for="runbook-name">Title</label>
+                <input class="input" id="runbook-name" maxlength="200" placeholder="Postgres connection limit reached" required>
+            </div>
+            <div class="field" style="margin-top:12px">
+                <label class="label" for="runbook-body">Content</label>
+                <textarea class="textarea" id="runbook-body" rows="10" placeholder="Symptoms, how to confirm, and the exact steps to fix it" required></textarea>
+                <span class="hint" id="runbook-chars">0 characters</span>
+            </div>
+            <p class="form-message" id="runbook-message"></p>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+                <button class="btn btn-primary" type="submit" id="runbook-submit">Add runbook</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Profile ID -->
+    <div class="modal-backdrop" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+        <form class="modal" id="profile-form">
+            <h2 id="profile-title">Profile ID</h2>
+            <p class="muted small">Chats are saved under this ID, and the agent builds a short memory summary for it. This is a label, not a login.</p>
+            <div class="field" style="margin-top:16px">
+                <label class="label" for="profile-input">ID</label>
+                <input class="input" id="profile-input" maxlength="64" pattern="[A-Za-z0-9._-]+" title="Letters, numbers, dots, dashes and underscores" required>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+                <button class="btn btn-primary" type="submit">Save</button>
+            </div>
+        </form>
+    </div>
+
+    <script src="app.js?v=4.0"></script>
+</body>
+</html>

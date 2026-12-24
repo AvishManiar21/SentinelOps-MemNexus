@@ -1,722 +1,605 @@
-/* ==============================================================================
-   SentinelOps Frontend Controller Integration
-   Bridges the Obsidian SRE Console dynamically to the live Python Flask API
-   ============================================================================== */
+/* SentinelOps console. Plain JavaScript, no build step.
+   Everything from the server or a model is shown as text or through md(),
+   which escapes before it formats, so nothing returned can run as HTML. */
+(function () {
+    'use strict';
 
-document.addEventListener('DOMContentLoaded', () => {
-    // Automatically resolve API base URL (local dev or production Cloud Run deployment)
-    const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-        ? 'http://localhost:5000'
-        : 'https://sentinelops-api-xrjl.onrender.com';
+    const API = window.SENTINEL_API;
+    const $ = (sel, root) => (root || document).querySelector(sel);
+    const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+    const store = {
+        get(name, fallback) {
+            try { const v = JSON.parse(localStorage.getItem(name)); return v === null ? fallback : v; } catch (e) { return fallback; }
+        },
+        set(name, value) { localStorage.setItem(name, JSON.stringify(value)); },
+        raw(name) { return localStorage.getItem(name) || ''; }
+    };
 
-    // ---------------------------------------------------------
-    // Access code: every API call sends X-Access-Code
-    // ---------------------------------------------------------
-    const accessGate = document.getElementById('access-gate');
-    const accessForm = document.getElementById('access-form');
-    const accessInput = document.getElementById('access-input');
-    const accessError = document.getElementById('access-error');
-    let accessCode = localStorage.getItem('accessCode') || '';
-
-    function showAccessGate(message) {
-        if (!accessGate) return;
-        accessGate.style.display = 'flex';
-        if (accessError) accessError.textContent = message || '';
-        if (accessInput) accessInput.focus();
+    // ------------------------------------------------------------------ helpers
+    function esc(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    async function apiFetch(url, options = {}) {
-        const headers = Object.assign({}, options.headers || {}, { 'X-Access-Code': accessCode });
-        const res = await fetch(url, Object.assign({}, options, { headers }));
-        if (res.status === 401 && url.indexOf('/api/webhook/') === -1) {
-            // Only the server's own access check opens the gate; a rejected AI key is a different 401
-            const body = await res.clone().json().catch(() => ({}));
-            if (body.code === 'access_code') showAccessGate(accessCode ? 'That access code did not work.' : '');
-        } else if (res.status === 429) {
-            const body = await res.clone().json().catch(() => ({}));
-            if (typeof logTerminalLine === 'function') logTerminalLine(body.error || 'Rate limited', 'error');
-        }
-        return res;
+    function icon(name, cls) {
+        return `<svg class="icon ${cls || ''}" aria-hidden="true"><use href="icons.svg#${name}"/></svg>`;
     }
 
-    if (accessForm) {
-        accessForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const candidate = (accessInput.value || '').trim();
-            if (!candidate) return;
-            try {
-                const res = await fetch(`${API_BASE}/api/access/check`, { headers: { 'X-Access-Code': candidate } });
-                if (res.ok) {
-                    accessCode = candidate;
-                    localStorage.setItem('accessCode', candidate);
-                    accessGate.style.display = 'none';
-                    accessInput.value = '';
-                    if (typeof fetchDatabaseCollections === 'function') fetchDatabaseCollections();
-                    if (typeof refreshIncidents === 'function') refreshIncidents();
-                } else {
-                    accessError.textContent = 'That access code did not work.';
-                }
-            } catch (err) {
-                accessError.textContent = 'Could not reach the server. It may be waking up; try again in a minute.';
-            }
+    function safeUrl(url) {
+        return /^https:\/\//i.test(url || '') ? url : '';
+    }
+
+    // The server stores UTC times; some are sent without a zone, which browsers would read as local time
+    function parseTime(iso) {
+        if (!iso) return NaN;
+        const s = String(iso);
+        return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z').getTime();
+    }
+
+    function timeAgo(iso) {
+        if (!iso) return '';
+        const t = parseTime(iso);
+        if (isNaN(t)) return '';
+        const s = Math.max(0, (Date.now() - t) / 1000);
+        if (s < 45) return 'just now';
+        if (s < 3600) return `${Math.round(s / 60)} min ago`;
+        if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+        if (s < 86400 * 30) return `${Math.round(s / 86400)} d ago`;
+        return new Date(t).toLocaleDateString();
+    }
+
+    function fullTime(iso) {
+        const d = new Date(parseTime(iso));
+        return isNaN(d) ? '' : d.toLocaleString();
+    }
+
+    function initials(name) {
+        const parts = String(name || '?').replace(/[^A-Za-z0-9]+/g, ' ').trim().split(' ');
+        const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] || '?').slice(0, 2);
+        return letters.toUpperCase();
+    }
+
+    // Small, safe markdown: code blocks, headings, lists, bold, italics and inline code
+    function md(text) {
+        const src = String(text || '').replace(/\r\n/g, '\n');
+        const blocks = [];
+        const withoutCode = src.replace(/```[^\n]*\n([\s\S]*?)(```|$)/g, (m, code) => {
+            blocks.push(`<pre><code>${esc(code.replace(/\n$/, ''))}</code></pre>`);
+            return `\u0000${blocks.length - 1}\u0000`;
         });
-    }
-    if (!accessCode) showAccessGate();
 
-    function escapeHtml(text) {
-        return String(text == null ? '' : text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    }
-
-    // ---------------------------------------------------------
-    // 0. Sidebar Toggle (Hamburger Menu)
-    // ---------------------------------------------------------
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    const sidebar = document.getElementById('sidebar');
-    const body = document.body;
-
-    // Load sidebar state from localStorage
-    const savedSidebarState = localStorage.getItem('sidebarState') || 'expanded';
-    body.setAttribute('data-sidebar', savedSidebarState);
-
-    // Update hamburger menu active state based on sidebar state
-    if (savedSidebarState === 'collapsed') {
-        sidebarToggle.classList.add('active');
-    }
-
-    // Toggle sidebar on hamburger click
-    sidebarToggle.addEventListener('click', () => {
-        const currentState = body.getAttribute('data-sidebar');
-        const newState = currentState === 'expanded' ? 'collapsed' : 'expanded';
-
-        // Update state
-        body.setAttribute('data-sidebar', newState);
-        sidebarToggle.classList.toggle('active');
-
-        // Save to localStorage
-        localStorage.setItem('sidebarState', newState);
-
-        // Log for debugging
-        console.log('Sidebar toggled:', newState);
-    });
-
-    // Close sidebar on overlay click (mobile)
-    document.addEventListener('click', (e) => {
-        if (e.target.classList.contains('sidebar-overlay')) {
-            body.setAttribute('data-sidebar', 'collapsed');
-            sidebarToggle.classList.add('active');
-            localStorage.setItem('sidebarState', 'collapsed');
+        function inline(s) {
+            return esc(s)
+                .replace(/`([^`]+)`/g, '<code>$1</code>')
+                .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+                .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
         }
+
+        const out = [];
+        let list = null;
+        let para = [];
+        const flushPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; } };
+        const flushList = () => { if (list) { out.push(`<${list.type}>${list.items.map(i => `<li>${inline(i)}</li>`).join('')}</${list.type}>`); list = null; } };
+
+        withoutCode.split('\n').forEach(line => {
+            const block = line.match(/^\u0000(\d+)\u0000$/);
+            const heading = line.match(/^#{1,6}\s+(.*)$/);
+            const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+            const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+            if (block) { flushPara(); flushList(); out.push(blocks[+block[1]]); }
+            else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); flushList(); out.push('<hr>'); }
+            else if (heading) { flushPara(); flushList(); out.push(`<h4>${inline(heading[1])}</h4>`); }
+            else if (bullet || numbered) {
+                flushPara();
+                const type = bullet ? 'ul' : 'ol';
+                if (!list || list.type !== type) { flushList(); list = { type, items: [] }; }
+                list.items.push((bullet || numbered)[1]);
+            } else if (!line.trim()) { flushPara(); flushList(); }
+            else { flushList(); para.push(line); }
+        });
+        flushPara(); flushList();
+        return out.join('').replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
+    }
+
+    function toast(message, kind) {
+        const el = document.createElement('div');
+        el.className = `toast toast-${kind || 'ok'}`;
+        el.innerHTML = icon(kind === 'error' ? 'alert' : 'check') + `<span>${esc(message)}</span>`;
+        $('#toasts').appendChild(el);
+        setTimeout(() => el.remove(), kind === 'error' ? 7000 : 4000);
+    }
+
+    function setMessage(el, text, kind) {
+        el.textContent = text || '';
+        el.className = 'form-message' + (kind ? ` is-${kind}` : '');
+    }
+
+    function emptyState(title, body) {
+        return `<div class="list-empty"><strong>${esc(title)}</strong>${esc(body || '')}</div>`;
+    }
+
+    // ------------------------------------------------------------------ modals
+    let lastFocus = null;
+    function openModal(id) {
+        lastFocus = document.activeElement;
+        const m = document.getElementById(id);
+        m.classList.add('open');
+        const first = m.querySelector('input:not([type=hidden]), textarea, select');
+        if (first) setTimeout(() => first.focus(), 20);
+    }
+    function closeModal(id) {
+        document.getElementById(id).classList.remove('open');
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    $$('.modal-backdrop').forEach(m => {
+        m.addEventListener('mousedown', e => { if (e.target === m && m.id !== 'access-modal') closeModal(m.id); });
+        $$('[data-close]', m).forEach(b => b.addEventListener('click', () => closeModal(m.id)));
     });
 
-    // ---------------------------------------------------------
-    // 0.5. Global Search Functionality - Content Search + Commands + Suggestions
-    // ---------------------------------------------------------
-    const globalSearch = document.getElementById('global-search');
-    const searchResults = document.getElementById('search-results');
-    const searchResultsBody = document.getElementById('search-results-body');
-    const searchResultsTitle = document.getElementById('search-results-title');
-    const searchResultsCount = document.getElementById('search-results-count');
+    // ------------------------------------------------------------------ API access
+    let accessCode = store.raw('accessCode');
 
-    let searchHistory = JSON.parse(localStorage.getItem('searchHistory') || '[]');
+    function needAccess(message) {
+        setMessage($('#access-message'), message || '', message ? 'error' : '');
+        openModal('access-modal');
+    }
 
-    // Commands palette
-    const commands = [
-        { name: 'Show Latest Incidents', action: () => switchTab('incident-command'), keywords: ['incident', 'alert', 'show'] },
-        { name: 'Open Chat', action: () => switchTab('diagnostic-chat'), keywords: ['chat', 'talk', 'diagnose'] },
-        { name: 'View Database', action: () => switchTab('memory-core'), keywords: ['database', 'mongodb', 'memory'] },
-        { name: 'Upload Runbook', action: () => switchTab('runbook-ingester'), keywords: ['runbook', 'upload', 'ingest'] },
-        { name: 'Clear Chat History', action: () => { document.getElementById('chat-messages-container').innerHTML = ''; }, keywords: ['clear', 'reset', 'delete'] }
-    ];
-
-    async function searchContent(query) {
-        const results = [];
-        const queryLower = query.toLowerCase();
-
+    async function api(path, options) {
+        const opts = Object.assign({}, options || {});
+        opts.headers = Object.assign({ 'X-Access-Code': accessCode }, opts.headers || {});
+        if (opts.json !== undefined) {
+            opts.method = opts.method || 'POST';
+            opts.headers['Content-Type'] = 'application/json';
+            opts.body = JSON.stringify(opts.json);
+            delete opts.json;
+        }
+        let res;
         try {
-            // Fetch database collections
-            const res = await apiFetch(`${API_BASE}/api/db/collections`);
+            res = await fetch(API + path, opts);
+        } catch (err) {
+            const e = new Error('Could not reach the server. The free server may be waking up; try again in a minute.');
+            e.network = true;
+            throw e;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && data.code === 'access_code') {
+            needAccess(accessCode ? 'That access code is no longer valid.' : '');
+        }
+        if (!res.ok) {
+            const e = new Error(data.error || `The server returned an error (HTTP ${res.status}).`);
+            e.status = res.status;
+            e.data = data;
+            throw e;
+        }
+        return data;
+    }
+
+    $('#access-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const candidate = $('#access-input').value.trim();
+        if (!candidate) return;
+        const btn = $('#access-submit');
+        btn.disabled = true;
+        setMessage($('#access-message'), 'Checking...');
+        try {
+            const res = await fetch(`${API}/api/access/check`, { headers: { 'X-Access-Code': candidate } });
             if (res.ok) {
-                const data = await res.json();
-
-                // Search in sessions (chat history)
-                if (data.sessions) {
-                    data.sessions.forEach(session => {
-                        const userMsg = (session.user_message || '').toLowerCase();
-                        const agentResp = (session.agent_response || '').toLowerCase();
-
-                        if (userMsg.includes(queryLower) || agentResp.includes(queryLower)) {
-                            results.push({
-                                type: 'chat',
-                                title: `Chat: ${session.user_message?.substring(0, 50) || 'Conversation'}...`,
-                                preview: session.agent_response?.substring(0, 120) || '',
-                                action: () => switchTab('diagnostic-chat')
-                            });
-                        }
-                    });
-                }
-
-                // Search in runbooks (knowledge vectors)
-                if (data.knowledge_vectors) {
-                    data.knowledge_vectors.forEach(doc => {
-                        const title = (doc.title || '').toLowerCase();
-                        const content = (doc.content || '').toLowerCase();
-
-                        if (title.includes(queryLower) || content.includes(queryLower)) {
-                            results.push({
-                                type: 'runbook',
-                                title: `Runbook: ${doc.title || 'Document'}`,
-                                preview: doc.content?.substring(0, 120) || '',
-                                action: () => switchTab('memory-core')
-                            });
-                        }
-                    });
-                }
-
-                // Search in users
-                if (data.users) {
-                    data.users.forEach(user => {
-                        const username = (user.username || user.user_id || '').toLowerCase();
-
-                        if (username.includes(queryLower)) {
-                            results.push({
-                                type: 'user',
-                                title: `User: ${user.username || user.user_id}`,
-                                preview: user.ai_synthesis_summary || user.project_role || '',
-                                action: () => switchTab('memory-core')
-                            });
-                        }
-                    });
-                }
+                accessCode = candidate;
+                localStorage.setItem('accessCode', candidate);
+                $('#access-input').value = '';
+                closeModal('access-modal');
+                loadAll();
+            } else {
+                setMessage($('#access-message'), 'That code did not work. Check it and try again.', 'error');
             }
         } catch (err) {
-            console.error('Search error:', err);
+            setMessage($('#access-message'), 'Could not reach the server. It may be waking up; try again in a minute.', 'error');
+        } finally {
+            btn.disabled = false;
         }
+    });
 
-        // Search commands
-        commands.forEach(cmd => {
-            if (cmd.keywords.some(k => queryLower.includes(k)) || cmd.name.toLowerCase().includes(queryLower)) {
-                results.push({
-                    type: 'command',
-                    title: `Command: ${cmd.name}`,
-                    preview: `Execute this action`,
-                    action: cmd.action
-                });
-            }
+    // ------------------------------------------------------------------ routing
+    const VIEWS = ['overview', 'incidents', 'chat', 'runbooks', 'database'];
+
+    function showView() {
+        let name = location.hash.replace('#', '');
+        if (!VIEWS.includes(name)) name = 'overview';
+        VIEWS.forEach(v => { $(`#view-${v}`).hidden = v !== name; });
+        $$('[data-view-link]').forEach(a => {
+            const active = a.dataset.viewLink === name;
+            a.classList.toggle('active', active);
+            if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
+        const title = $(`#view-${name}`).dataset.title;
+        $('#view-title').textContent = title;
+        document.title = `${title} · SentinelOps`;
+        document.body.classList.remove('nav-open');
+        if (name === 'chat') setTimeout(() => $('#chat-input').focus(), 30);
+    }
+    window.addEventListener('hashchange', showView);
 
-        return results.slice(0, 10); // Limit to 10 results
+    $('#menu-btn').addEventListener('click', () => document.body.classList.add('nav-open'));
+    $('#sidebar-scrim').addEventListener('click', () => document.body.classList.remove('nav-open'));
+
+    // ------------------------------------------------------------------ popovers
+    function togglePopover(pop, btn, force) {
+        const open = force !== undefined ? force : pop.hidden;
+        $$('.topbar-actions .popover').forEach(p => { if (p !== pop) p.hidden = true; });
+        pop.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    $('#status-btn').addEventListener('click', e => { e.stopPropagation(); togglePopover($('#status-popover'), $('#status-btn')); });
+    $('#bell-btn').addEventListener('click', e => { e.stopPropagation(); togglePopover($('#bell-popover'), $('#bell-btn')); });
+    document.addEventListener('click', e => {
+        if (!e.target.closest('.popover')) $$('.topbar-actions .popover').forEach(p => { p.hidden = true; });
+        if (!e.target.closest('#search')) $('#search-results').hidden = true;
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            $$('.popover').forEach(p => { p.hidden = true; });
+            $$('.modal-backdrop.open').forEach(m => { if (m.id !== 'access-modal') closeModal(m.id); });
+        }
+        const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+        if (e.key === '/' && !typing) { e.preventDefault(); $('#search-input').focus(); }
+    });
+
+    // ------------------------------------------------------------------ health
+    const SERVICE_NAMES = { backend: 'API server', vertex_ai: 'Gemini', mongodb: 'MongoDB Atlas', mcp_server: 'MongoDB MCP server' };
+    const dotClass = s => s === 'online' ? 'dot-ok' : s === 'degraded' || s === 'starting' ? 'dot-warn' : s === 'disabled' || s === 'unknown' ? '' : 'dot-bad';
+
+    function renderServices(list, services) {
+        list.innerHTML = Object.keys(services).map(key => {
+            const s = services[key];
+            return `<li><span class="dot ${dotClass(s.status)}"></span><span><span class="name">${esc(SERVICE_NAMES[key] || key)}</span><span class="msg">${esc(s.message || s.status)}</span></span></li>`;
+        }).join('');
     }
 
-    function displaySearchResults(results, query) {
-        if (results.length === 0) {
-            searchResultsBody.innerHTML = '<div class="search-no-results">No results found. Try different keywords.</div>';
-            searchResultsTitle.textContent = 'No Results';
-            searchResultsCount.textContent = '';
-        } else {
-            searchResultsTitle.textContent = 'Search Results';
-            searchResultsCount.textContent = `${results.length} found`;
+    async function loadHealth() {
+        try {
+            const res = await fetch(`${API}/api/health`);
+            const data = await res.json();
+            const overall = data.overall_status;
+            $('#status-dot').className = 'dot ' + dotClass(overall);
+            $('#status-label').textContent = { online: 'Operational', degraded: 'Degraded', offline: 'Offline' }[overall] || 'Unknown';
+            $('#status-checked').textContent = 'checked ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            renderServices($('#service-list'), data.services || {});
+            renderServices($('#overview-services'), data.services || {});
+        } catch (err) {
+            $('#status-dot').className = 'dot dot-bad';
+            $('#status-label').textContent = 'Unreachable';
+            const msg = '<li><span class="dot dot-bad"></span><span><span class="name">Server unreachable</span><span class="msg">It may be waking up. This retries every minute.</span></span></li>';
+            $('#service-list').innerHTML = msg;
+            $('#overview-services').innerHTML = msg;
+        }
+    }
 
-            searchResultsBody.innerHTML = results.map(result => `
-                <div class="search-result-item" data-action="${result.type}">
-                    <div class="search-result-title">
-                        <span class="search-result-type">${result.type}</span>
-                        ${result.title}
-                    </div>
-                    ${result.preview ? `<div class="search-result-preview">${result.preview}</div>` : ''}
+    // ------------------------------------------------------------------ data
+    const state = { incidents: [], github: false, users: [], sessions: [], runbooks: [], counts: null, incidentFilter: 'all', collection: 'sessions' };
+
+    function setStat(id, value) { $(id).textContent = value === null || value === undefined ? '–' : Number(value).toLocaleString(); }
+
+    // ------------------------------------------------------------------ incidents
+    function incidentBadge(inc) {
+        if (inc.status === 'resolved') return '<span class="badge badge-ok">Resolved</span>';
+        if (inc.status === 'diagnosing') return '<span class="badge badge-info">Diagnosing</span>';
+        const sev = String(inc.severity || 'open').toLowerCase();
+        const cls = sev === 'critical' ? 'badge-bad' : sev === 'warning' || sev === 'high' ? 'badge-warn' : 'badge-accent';
+        return `<span class="badge ${cls}">${esc(sev.charAt(0).toUpperCase() + sev.slice(1))}</span>`;
+    }
+
+    function matchesHtml(sources) {
+        if (!sources || !sources.length) return '<p class="muted small">No runbooks matched.</p>';
+        return '<div class="matches">' + sources.map(s => {
+            const pct = Math.max(0, Math.min(100, Math.round((s.score || 0) * 100)));
+            return `<div class="match"><span>${esc(s.title)}</span><span class="match-bar"><span style="width:${pct}%"></span></span><span class="match-score">${pct}%</span></div>`;
+        }).join('') + '</div>';
+    }
+
+    function incidentRow(inc, open) {
+        const when = inc.status === 'resolved' ? `Resolved ${timeAgo(inc.resolved_at)}` : `Opened ${timeAgo(inc.created_at)}`;
+        const issueUrl = safeUrl(inc.issue_url);
+        const issue = issueUrl ? `<a href="${esc(issueUrl)}" target="_blank" rel="noopener">Issue #${esc(inc.issue_number)}</a>` : '';
+        const repeats = inc.repeat_alerts ? ` · ${inc.repeat_alerts} repeat alert${inc.repeat_alerts > 1 ? 's' : ''}` : '';
+        const diagnosis = inc.diagnosis
+            ? `<div class="md">${md(inc.diagnosis)}</div>`
+            : inc.status === 'diagnosing' ? '<p class="muted">The agent is searching runbooks and writing a diagnosis. This usually takes under a minute.</p>' : '<p class="muted">No diagnosis.</p>';
+        const target = safeUrl(inc.url) || (/^http:\/\//i.test(inc.url || '') ? inc.url : '');
+        return `<details class="row-details"${open ? ' open' : ''}>
+            <summary class="row">
+                ${incidentBadge(inc)}
+                <span class="row-main">
+                    <span class="row-title">${esc(inc.title)}</span>
+                    <span class="row-sub" style="display:block">${esc(inc.details)}</span>
+                </span>
+                <span class="row-meta"><span title="${esc(fullTime(inc.created_at))}">${esc(when)}</span><span>${esc(inc.source || '')}${esc(repeats)}</span></span>
+            </summary>
+            <div class="row-body">
+                <div><h3>Diagnosis</h3>${diagnosis}</div>
+                <div><h3>Runbooks matched</h3>${matchesHtml(inc.grounding_sources)}</div>
+                <div class="muted small">
+                    ${target ? `Monitor URL: <span class="mono">${esc(target)}</span><br>` : ''}
+                    ${issue ? `GitHub: ${issue}` : state.github ? 'GitHub: no issue yet' : 'GitHub issues are not set up on this server.'}
+                    ${inc.resolution ? `<br>Recovery: ${esc(inc.resolution)}` : ''}
                 </div>
-            `).join('');
-
-            // Add click handlers
-            document.querySelectorAll('.search-result-item').forEach((item, index) => {
-                item.addEventListener('click', () => {
-                    results[index].action();
-                    searchResults.style.display = 'none';
-                    globalSearch.value = '';
-
-                    // Save to history
-                    if (!searchHistory.includes(query)) {
-                        searchHistory.unshift(query);
-                        searchHistory = searchHistory.slice(0, 10);
-                        localStorage.setItem('searchHistory', JSON.stringify(searchHistory));
-                    }
-                });
-            });
-        }
-
-        searchResults.style.display = 'block';
+            </div>
+        </details>`;
     }
 
-    function showSuggestions() {
-        const suggestions = [
-            { type: 'recent', title: 'Recent Searches', items: searchHistory },
-            { type: 'suggestion', title: 'Popular Searches', items: ['incident alerts', 'chat history', 'mongodb users', 'upload runbook'] }
-        ];
+    function renderIncidents() {
+        const items = state.incidents;
+        const filtered = items.filter(i => state.incidentFilter === 'all'
+            || (state.incidentFilter === 'resolved' ? i.status === 'resolved' : i.status !== 'resolved'));
+        $('#incident-list').innerHTML = filtered.length
+            ? filtered.map((inc, i) => incidentRow(inc, i === 0 && inc.status !== 'resolved')).join('')
+            : emptyState(items.length ? 'Nothing here' : 'No incidents yet',
+                items.length ? 'No incidents match this filter.' : 'When a monitored service goes down, it shows up here. Send a test alert to try it.');
 
-        let html = '';
-        suggestions.forEach(section => {
-            if (section.items.length > 0) {
-                html += `<div class="search-suggestions-section">
-                    <div class="search-result-title" style="padding: var(--space-sm) var(--space-lg); background: var(--bg-dark);">
-                        ${section.title}
-                    </div>`;
-                section.items.forEach(item => {
-                    html += `<div class="search-result-item search-suggestion" data-query="${item}">
-                        <div class="search-result-preview">${item}</div>
-                    </div>`;
-                });
-                html += '</div>';
-            }
-        });
+        const recent = items.slice(0, 5);
+        $('#overview-incidents').innerHTML = recent.length
+            ? recent.map(inc => `<a class="row" href="#incidents" style="color:inherit;text-decoration:none">
+                    ${incidentBadge(inc)}
+                    <span class="row-main"><span class="row-title">${esc(inc.title)}</span><span class="row-sub" style="display:block">${esc(inc.details)}</span></span>
+                    <span class="row-meta">${esc(timeAgo(inc.created_at))}</span></a>`).join('')
+            : emptyState('No incidents yet', 'Send a test alert to watch an outage get diagnosed.');
 
-        if (html) {
-            searchResultsTitle.textContent = 'Search Suggestions';
-            searchResultsCount.textContent = '';
-            searchResultsBody.innerHTML = html;
-
-            document.querySelectorAll('.search-suggestion').forEach(item => {
-                item.addEventListener('click', () => {
-                    const query = item.dataset.query;
-                    globalSearch.value = query;
-                    performSearch(query);
-                });
-            });
-
-            searchResults.style.display = 'block';
-        }
-    }
-
-    async function performSearch(query) {
-        const results = await searchContent(query);
-        displaySearchResults(results, query);
-    }
-
-    if (globalSearch) {
-        // Show suggestions on focus
-        globalSearch.addEventListener('focus', () => {
-            if (!globalSearch.value.trim()) {
-                showSuggestions();
-            }
-        });
-
-        // Live search as you type
-        let searchTimeout;
-        globalSearch.addEventListener('input', (e) => {
-            clearTimeout(searchTimeout);
-            const query = e.target.value.trim();
-
-            if (query.length >= 2) {
-                searchTimeout = setTimeout(() => {
-                    performSearch(query);
-                }, 300);
-            } else if (query.length === 0) {
-                showSuggestions();
-            } else {
-                searchResults.style.display = 'none';
-            }
-        });
-
-        // Keep existing Enter key behavior
-        globalSearch.addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') {
-                const query = globalSearch.value.trim();
-                const queryLower = query.toLowerCase();
-                if (!query) return;
-
-                console.log('Search query:', query);
-
-                // Search keywords for different sections
-                const incidentKeywords = ['incident', 'alert', 'cpu', 'latency', 'error', 'spike', 'critical', 'warning'];
-                const chatKeywords = ['chat', 'diagnose', 'diagnosis', 'sre', 'agent', 'gemini', 'ask', 'help'];
-                const dbKeywords = ['database', 'mongodb', 'memory', 'collection', 'user', 'session', 'vector', 'db'];
-                const runbookKeywords = ['runbook', 'manual', 'wiki', 'guide', 'document', 'ingest', 'upload', 'embed'];
-
-                // Determine which tab to navigate to
-                let targetTab = null;
-                let shouldPopulateChat = false;
-
-                if (incidentKeywords.some(keyword => queryLower.includes(keyword))) {
-                    targetTab = 'incident-command';
-                } else if (chatKeywords.some(keyword => queryLower.includes(keyword))) {
-                    targetTab = 'diagnostic-chat';
-                    shouldPopulateChat = true;
-                } else if (dbKeywords.some(keyword => queryLower.includes(keyword))) {
-                    targetTab = 'memory-core';
-                } else if (runbookKeywords.some(keyword => queryLower.includes(keyword))) {
-                    targetTab = 'runbook-ingester';
-                } else {
-                    // Default: use chat for general queries
-                    targetTab = 'diagnostic-chat';
-                    shouldPopulateChat = true;
-                }
-
-                // Clear search first
-                globalSearch.value = '';
-
-                // Navigate to the appropriate tab
-                if (targetTab) {
-                    switchTab(targetTab);
-
-                    // Only populate chat input if it's a chat-related query or general query
-                    if (targetTab === 'diagnostic-chat' && shouldPopulateChat) {
-                        setTimeout(() => {
-                            const chatInput = document.getElementById('chat-user-input');
-                            if (chatInput) {
-                                chatInput.value = query;
-                                chatInput.focus();
-                            }
-                        }, 100);
-                    }
-                }
-            }
-        });
-
-        // Add search icon click handler
-        const searchIcon = document.querySelector('.search-icon');
-        if (searchIcon) {
-            searchIcon.addEventListener('click', () => {
-                globalSearch.focus();
-            });
-        }
-
-        // Close search results when clicking outside
-        document.addEventListener('click', (e) => {
-            if (!globalSearch.contains(e.target) && !searchResults.contains(e.target) && !e.target.classList.contains('search-icon')) {
-                searchResults.style.display = 'none';
-            }
-        });
-    }
-
-    // ---------------------------------------------------------
-    // 0.6. Notification Panel System
-    // ---------------------------------------------------------
-    const notificationBtn = document.getElementById('notification-btn');
-    const notificationPanel = document.getElementById('notification-panel');
-    const notificationPanelBody = document.getElementById('notification-panel-body');
-    const notificationCount = document.getElementById('notification-count');
-    const notificationBadge = document.getElementById('notification-badge');
-
-    // Notifications come from real incidents (filled in by refreshIncidents)
-    let notifications = [];
-    const readNotificationIds = new Set(JSON.parse(localStorage.getItem('readNotifications') || '[]'));
-
-    function setNotificationsFromIncidents(items) {
-        notifications = items.slice(0, 8).map(inc => {
-            const resolved = inc.status === 'resolved';
-            const key = `${inc.id}:${inc.status}`;
-            return {
-                id: key,
-                type: resolved ? 'info' : (inc.severity === 'WARNING' ? 'warning' : 'critical'),
-                title: inc.title,
-                message: resolved ? `Resolved. ${inc.resolution || ''}`.trim() : (inc.details || ''),
-                time: timeAgo(resolved ? inc.resolved_at : inc.created_at),
-                read: readNotificationIds.has(key)
-            };
-        });
+        const open = items.filter(i => i.status !== 'resolved').length;
+        setStat('#stat-open', open);
+        $('#stat-open-foot').textContent = items.length ? `${items.length - open} of ${items.length} recent resolved` : 'None recorded';
+        const navCount = $('#nav-open-count');
+        navCount.hidden = !open;
+        navCount.textContent = open;
+        $('#github-note').textContent = state.github ? 'New incidents open a GitHub issue.' : 'GitHub issues are not set up on this server yet.';
         renderNotifications();
     }
+
+    let incidentTimer = null;
+    async function loadIncidents() {
+        clearTimeout(incidentTimer);
+        if (!state.incidents.length) $('#incident-list').innerHTML = '<div class="list-loading">Loading incidents...</div>';
+        try {
+            const data = await api('/api/incidents');
+            state.incidents = data.incidents || [];
+            state.github = !!data.github_issues;
+            // Keep open rows open across refreshes
+            const openIds = new Set($$('#incident-list details[open] .row-title').map(el => el.textContent));
+            renderIncidents();
+            if (openIds.size) $$('#incident-list details').forEach(d => { d.open = openIds.has($('.row-title', d).textContent); });
+            const busy = state.incidents.some(i => i.status === 'diagnosing');
+            incidentTimer = setTimeout(loadIncidents, busy ? 4000 : 30000);
+        } catch (err) {
+            if (err.status !== 401) $('#incident-list').innerHTML = emptyState('Could not load incidents', err.message);
+            incidentTimer = setTimeout(loadIncidents, 20000);
+        }
+    }
+
+    $$('[data-filter]').forEach(b => b.addEventListener('click', () => {
+        $$('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
+        state.incidentFilter = b.dataset.filter;
+        renderIncidents();
+    }));
+    $('#incidents-refresh').addEventListener('click', loadIncidents);
+
+    async function sendTestAlert(status, btn) {
+        btn.disabled = true;
+        try {
+            const data = await api('/api/incidents/test', { json: { status } });
+            const text = {
+                created: 'Test alert sent. The diagnosis will appear in under a minute.',
+                duplicate: 'That test incident is already open, so no new one was made.',
+                resolved: 'Recovery sent. The test incident is resolved.',
+                ignored: 'There is no open test incident to resolve.'
+            }[data.action] || 'Alert sent.';
+            toast(text, data.action === 'ignored' ? 'error' : 'ok');
+            if (status === 'down' && location.hash !== '#incidents') location.hash = '#incidents';
+            loadIncidents();
+        } catch (err) {
+            toast(err.message, 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+    $$('[data-action="test-down"]').forEach(b => b.addEventListener('click', () => sendTestAlert('down', b)));
+    $$('[data-action="test-up"]').forEach(b => b.addEventListener('click', () => sendTestAlert('up', b)));
+
+    $('#webhook-url').textContent = `${API}/api/webhook/alert?secret=YOUR_WEBHOOK_SECRET`;
+    $$('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText($(b.dataset.copy).textContent);
+            toast('Copied.');
+        } catch (e) {
+            toast('Could not copy. Select the text and copy it yourself.', 'error');
+        }
+    }));
+
+    // ------------------------------------------------------------------ notifications
+    let readIds = new Set(store.get('readNotifications', []));
+    function incidentKey(inc) { return `${inc._id || inc.created_at}:${inc.status === 'resolved' ? 'r' : 'o'}`; }
 
     function renderNotifications() {
-        const unreadCount = notifications.filter(n => !n.read).length;
-
-        // Update badge visibility
-        if (unreadCount > 0) {
-            notificationBadge.style.display = 'block';
-            notificationCount.textContent = `${unreadCount} new`;
-        } else {
-            notificationBadge.style.display = 'none';
-            notificationCount.textContent = 'All read';
-        }
-
-        // Render notification items
-        if (notifications.length === 0) {
-            notificationPanelBody.innerHTML = '<div class="notification-empty">No incidents yet</div>';
-        } else {
-            notificationPanelBody.innerHTML = notifications.map(notif => `
-                <div class="notification-item ${notif.read ? 'read' : ''}" data-id="${escapeHtml(notif.id)}">
-                    <div class="notification-item-header">
-                        <span class="notification-title">${escapeHtml(notif.title)}</span>
-                        <span class="notification-time">${escapeHtml(notif.time)}</span>
-                    </div>
-                    <div class="notification-message">${escapeHtml(notif.message)}</div>
-                    <span class="notification-type ${notif.type}">${notif.type}</span>
-                </div>
-            `).join('');
-
-            // Add click handlers to mark as read
-            document.querySelectorAll('.notification-item').forEach(item => {
-                item.addEventListener('click', () => {
-                    const id = item.dataset.id;
-                    const notification = notifications.find(n => n.id === id);
-                    if (notification) {
-                        notification.read = true;
-                        readNotificationIds.add(id);
-                        localStorage.setItem('readNotifications', JSON.stringify([...readNotificationIds].slice(-100)));
-                        renderNotifications();
-                    }
-                });
-            });
-        }
+        const items = state.incidents.slice(0, 10);
+        const unread = items.filter(i => !readIds.has(incidentKey(i)));
+        $('#bell-dot').hidden = !unread.length;
+        $('#bell-btn').setAttribute('aria-label', unread.length ? `Notifications, ${unread.length} unread` : 'Notifications');
+        $('#bell-list').innerHTML = items.length ? items.map(inc => `
+            <a class="search-item" href="#incidents" style="text-decoration:none">
+                <span class="title">${readIds.has(incidentKey(inc)) ? '' : '<span class="dot dot-bad" style="display:inline-block;margin-right:6px"></span>'}${esc(inc.title)}</span>
+                <span class="preview">${esc(inc.status === 'resolved' ? 'Resolved' : inc.status === 'diagnosing' ? 'Being diagnosed' : 'Open')} · ${esc(timeAgo(inc.created_at))}</span>
+            </a>`).join('') : '<div class="search-empty">No notifications. Incidents show up here.</div>';
     }
-
-    if (notificationBtn && notificationPanel) {
-        // Toggle notification panel
-        notificationBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const isVisible = notificationPanel.style.display === 'block';
-            notificationPanel.style.display = isVisible ? 'none' : 'block';
-
-            if (!isVisible) {
-                renderNotifications();
-            }
-        });
-
-        // Close notification panel when clicking outside
-        document.addEventListener('click', (e) => {
-            if (!notificationPanel.contains(e.target) && !notificationBtn.contains(e.target)) {
-                notificationPanel.style.display = 'none';
-            }
-        });
-
-        // Initial render
+    $('#mark-read').addEventListener('click', () => {
+        state.incidents.forEach(i => readIds.add(incidentKey(i)));
+        store.set('readNotifications', Array.from(readIds).slice(-200));
         renderNotifications();
-    }
-
-    // ---------------------------------------------------------
-    // 1. Navigation Tab Switching System
-    // ---------------------------------------------------------
-    const navItems = document.querySelectorAll('.nav-item');
-    const tabPanes = document.querySelectorAll('.tab-pane');
-
-    function switchTab(targetTabId) {
-        navItems.forEach(item => {
-            if (item.getAttribute('data-tab') === targetTabId) {
-                item.classList.add('active');
-            } else {
-                item.classList.remove('active');
-            }
-        });
-
-        tabPanes.forEach(pane => {
-            if (pane.id === targetTabId) {
-                pane.classList.add('active');
-            } else {
-                pane.classList.remove('active');
-            }
-        });
-
-        // Scroll to top when switching tabs to prevent layout displacement
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-
-        // Trigger dynamic data fetch when opening specific tabs
-        if (targetTabId === 'memory-core') {
-            fetchDatabaseCollections();
-        }
-    }
-
-    navItems.forEach(item => {
-        item.addEventListener('click', (e) => {
-            e.preventDefault();
-            const targetTab = item.getAttribute('data-tab');
-            switchTab(targetTab);
-        });
     });
 
-    // Sub-tab Navigation (Database Collections Explorer)
-    const subTabs = document.querySelectorAll('.sub-tab');
-    const subtabPanes = document.querySelectorAll('.subtab-pane');
-
-    subTabs.forEach(tab => {
-        tab.addEventListener('click', () => {
-            const targetSubtab = tab.getAttribute('data-subtab');
-
-            subTabs.forEach(t => t.classList.remove('active'));
-            subtabPanes.forEach(p => p.classList.remove('active'));
-
-            tab.classList.add('active');
-            document.getElementById(targetSubtab).classList.add('active');
-            
-            // Refresh database on sub-tab navigation
-            fetchDatabaseCollections();
-        });
-    });
-
-    // ---------------------------------------------------------
-    // 2. Terminal Log Capture & Stream Visualizer
-    // ---------------------------------------------------------
-    const terminalLogs = document.getElementById('live-terminal-logs');
-
-    function clearTerminal() {
-        terminalLogs.innerHTML = '';
+    // ------------------------------------------------------------------ runbooks and database
+    function uniqueRunbooks(docs) {
+        const seen = new Map();
+        docs.forEach(d => { if (d.title && !seen.has(d.title)) seen.set(d.title, d); });
+        return Array.from(seen.values());
     }
 
-    function logTerminalLine(message, type = 'info') {
-        const time = new Date().toLocaleTimeString();
-        let colorClass = '';
-        
-        if (type === 'success') colorClass = 'text-success';
-        else if (type === 'error') colorClass = 'text-error';
-        else if (type === 'tool') colorClass = 'text-warning'; // Gold color for tool trigger
-        else if (type === 'sys') colorClass = 'text-muted'; // Greyscale for system
-        
-        const line = document.createElement('div');
-        line.className = `log-line ${colorClass}`;
-        
-        // Highlight tool triggers and success states
-        let formattedMessage = message;
-        if (message.includes('Tool Triggered:')) {
-            line.style.borderLeft = '2px solid var(--accent-orange)';
-            line.style.paddingLeft = '6px';
-            line.style.background = 'rgba(255, 122, 0, 0.05)';
-        } else if (type === 'success') {
-            line.style.borderLeft = '2px solid var(--accent-green)';
-            line.style.paddingLeft = '6px';
-            line.style.background = 'rgba(52, 168, 83, 0.05)';
+    function renderRunbooks() {
+        const q = $('#runbook-filter').value.trim().toLowerCase();
+        const list = state.runbooks.filter(r => !q || (r.title + ' ' + r.content).toLowerCase().includes(q));
+        $('#runbook-count').textContent = q ? `${list.length} of ${state.runbooks.length}` : `${state.runbooks.length} runbooks`;
+        $('#runbook-list').innerHTML = list.length ? list.map(r => `
+            <details class="row-details">
+                <summary class="row" style="grid-template-columns:auto 1fr auto">
+                    ${icon('book')}
+                    <span class="row-main"><span class="row-title">${esc(r.title)}</span>
+                    <span class="row-sub" style="display:block">${esc(String(r.content || '').slice(0, 160))}${String(r.content || '').length > 160 ? '...' : ''}</span></span>
+                    <span class="row-meta">${esc(r.embedding_model || '')}</span>
+                </summary>
+                <div class="row-body"><div class="md">${md(r.content)}</div></div>
+            </details>`).join('')
+            : emptyState(q ? 'No matches' : 'No runbooks yet', q ? 'Try a different word.' : 'Add a runbook to give the agent something to search.');
+    }
+    $('#runbook-filter').addEventListener('input', renderRunbooks);
+
+    function renderDatabase() {
+        const el = $('#db-list');
+        if (state.collection === 'users') {
+            el.innerHTML = state.users.length ? state.users.map(u => `
+                <details class="row-details">
+                    <summary class="row">
+                        <span class="avatar">${esc(initials(u.username || u.user_id))}</span>
+                        <span class="row-main"><span class="row-title">${esc(u.username || u.user_id)}</span>
+                        <span class="row-sub" style="display:block">${esc(u.project_role || u.ai_synthesis_summary || '')}</span></span>
+                        <span class="row-meta"><span title="${esc(fullTime(u.last_active))}">${esc(timeAgo(u.last_active))}</span></span>
+                    </summary>
+                    <div class="row-body">
+                        ${u.ai_synthesis_summary ? `<div><h3>Memory summary</h3><p>${esc(u.ai_synthesis_summary)}</p></div>` : ''}
+                        <div><h3>Document</h3><pre class="json">${esc(JSON.stringify(u, null, 2))}</pre></div>
+                    </div>
+                </details>`).join('') : emptyState('No profiles yet', 'A profile is made after the first chat.');
+        } else {
+            el.innerHTML = state.sessions.length ? state.sessions.map(s => `
+                <details class="row-details">
+                    <summary class="row">
+                        <span class="avatar">${esc(initials(s.user_id))}</span>
+                        <span class="row-main"><span class="row-title">${esc(String(s.user_message || '').slice(0, 140))}</span>
+                        <span class="row-sub" style="display:block">${esc(s.user_id)}</span></span>
+                        <span class="row-meta"><span title="${esc(fullTime(s.timestamp))}">${esc(timeAgo(s.timestamp))}</span></span>
+                    </summary>
+                    <div class="row-body">
+                        <div><h3>Question</h3><p style="white-space:pre-wrap">${esc(s.user_message)}</p></div>
+                        <div><h3>Answer</h3><div class="md">${md(s.agent_response)}</div></div>
+                    </div>
+                </details>`).join('') : emptyState('No chats yet', 'Chats are saved here after the agent answers.');
         }
-
-        line.innerHTML = `[${time}] <span class="text-muted">[${type.toUpperCase()}]</span> ${formattedMessage}`;
-        terminalLogs.appendChild(line);
-        terminalLogs.scrollTop = terminalLogs.scrollHeight;
     }
+    $$('[data-collection]').forEach(b => b.addEventListener('click', () => {
+        $$('[data-collection]').forEach(x => x.classList.toggle('active', x === b));
+        state.collection = b.dataset.collection;
+        renderDatabase();
+    }));
 
-    function streamTraces(traces) {
-        if (!traces || !Array.isArray(traces)) return;
-        traces.forEach(trace => {
-            let type = 'info';
-            let lower = trace.toLowerCase();
-            
-            if (lower.includes('[error]') || lower.includes('error')) type = 'error';
-            else if (lower.includes('successfully') || lower.includes('complete') || lower.includes('done')) type = 'success';
-            else if (lower.includes('tool triggered')) type = 'tool';
-            else if (lower.includes('[sys]')) type = 'sys';
-
-            // Clean log prefix if present from Python formatting
-            let cleanTrace = trace.replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \[[A-Z]+\] /, '');
-            logTerminalLine(cleanTrace, type);
-        });
-    }
-
-    // ---------------------------------------------------------
-    // 3. Database Explorer Controller (Live MongoDB Fetch)
-    // ---------------------------------------------------------
-    const dbUserCard = document.getElementById('db-user-data');
-    const sessionsList = document.getElementById('sessions-list-container');
-    const vectorsList = document.getElementById('vectors-list-container');
-
-    async function fetchDatabaseCollections() {
+    async function loadCollections() {
+        if (!state.runbooks.length) {
+            $('#runbook-list').innerHTML = '<div class="list-loading">Loading runbooks...</div>';
+            $('#db-list').innerHTML = '<div class="list-loading">Loading records...</div>';
+        }
         try {
-            const res = await apiFetch(`${API_BASE}/api/db/collections`);
-            if (!res.ok) throw new Error('Database API endpoint error');
-            const data = await res.json();
-
-            // 1. Render Users Collection
-            dbUserCard.innerHTML = '';
-            if (data.users && data.users.length > 0) {
-                data.users.forEach(user => {
-                    const doc = document.createElement('div');
-                    doc.className = 'db-document';
-                    doc.innerHTML = `
-                        <div class="doc-header">
-                            <span class="doc-id">id: "${user._id}"</span>
-                            <span class="doc-tag">Collection: users</span>
-                        </div>
-                        <pre class="doc-body">${JSON.stringify(user, null, 2)}</pre>
-                    `;
-                    dbUserCard.appendChild(doc);
-                });
-            } else {
-                dbUserCard.innerHTML = '<div class="db-document"><pre class="doc-body">// No user profiles indexed in users collection.</pre></div>';
-            }
-
-            // 2. Render Incident Sessions Collection
-            sessionsList.innerHTML = '';
-            if (data.sessions && data.sessions.length > 0) {
-                data.sessions.forEach(sess => {
-                    const doc = document.createElement('div');
-                    doc.className = 'db-document';
-                    doc.innerHTML = `
-                        <div class="doc-header">
-                            <span class="doc-id">id: "${sess._id}"</span>
-                            <span class="doc-tag">Collection: sessions</span>
-                        </div>
-                        <pre class="doc-body">${JSON.stringify(sess, null, 2)}</pre>
-                    `;
-                    sessionsList.appendChild(doc);
-                });
-            } else {
-                sessionsList.innerHTML = '<div class="db-document"><pre class="doc-body">// No conversational sessions found.</pre></div>';
-            }
-
-            // 3. Render Vector Runbooks Collection
-            vectorsList.innerHTML = '';
-            if (data.knowledge_vectors && data.knowledge_vectors.length > 0) {
-                data.knowledge_vectors.forEach(vec => {
-                    const doc = document.createElement('div');
-                    doc.className = 'db-document';
-                    doc.innerHTML = `
-                        <div class="doc-header">
-                            <span class="doc-id">id: "${vec._id}"</span>
-                            <span class="doc-tag">Collection: knowledge_vectors</span>
-                        </div>
-                        <pre class="doc-body">${JSON.stringify(vec, null, 2)}</pre>
-                    `;
-                    vectorsList.appendChild(doc);
-                });
-            } else {
-                vectorsList.innerHTML = '<div class="db-document"><pre class="doc-body">// No vector-embedded runbooks found in grounding collection.</pre></div>';
-            }
+            const data = await api('/api/db/collections');
+            state.users = data.users || [];
+            state.sessions = data.sessions || [];
+            state.runbooks = uniqueRunbooks(data.knowledge_vectors || []);
+            state.counts = data.counts || null;
+            setStat('#stat-runbooks', state.runbooks.length);
+            setStat('#stat-sessions', state.counts ? state.counts.sessions : state.sessions.length);
+            setStat('#stat-users', state.counts ? state.counts.users : state.users.length);
+            renderRunbooks();
+            renderDatabase();
         } catch (err) {
-            console.error('Error fetching database collections:', err);
-            dbUserCard.textContent = `// Failed to load live MongoDB data: ${err.message}\n// Ensure Flask API is running on ${API_BASE}`;
+            if (err.status === 401) return;
+            $('#runbook-list').innerHTML = emptyState('Could not load runbooks', err.message);
+            $('#db-list').innerHTML = emptyState('Could not load records', err.message);
         }
     }
+    $('#db-refresh').addEventListener('click', loadCollections);
 
-    // ---------------------------------------------------------
-    // 4. Live Chat Client (Vertex AI Gemini chat endpoint)
-    // ---------------------------------------------------------
-    const chatInput = document.getElementById('chat-user-input');
-    const sendBtn = document.getElementById('send-chat-btn');
-    const chatMessages = document.getElementById('chat-messages-container');
-    const modelSelector = document.getElementById('model-selector');
-    const userIdInput = document.getElementById('user-id-input');
+    // ------------------------------------------------------------------ add runbook
+    $$('[data-action="add-runbook"]').forEach(b => b.addEventListener('click', () => {
+        setMessage($('#runbook-message'), '');
+        openModal('runbook-modal');
+    }));
+    $('#runbook-body').addEventListener('input', () => {
+        const n = $('#runbook-body').value.length;
+        $('#runbook-chars').textContent = `${n.toLocaleString()} character${n === 1 ? '' : 's'}`;
+    });
+    $('#runbook-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const title = $('#runbook-name').value.trim();
+        const content = $('#runbook-body').value.trim();
+        if (!title || !content) return;
+        if (content.length < 40) { setMessage($('#runbook-message'), 'Add a bit more detail: at least a few sentences.', 'error'); return; }
+        const btn = $('#runbook-submit');
+        btn.disabled = true;
+        setMessage($('#runbook-message'), 'Embedding and saving...');
+        try {
+            await api('/api/runbook/ingest', { json: { title, content } });
+            $('#runbook-form').reset();
+            $('#runbook-chars').textContent = '0 characters';
+            closeModal('runbook-modal');
+            toast(`Added "${title}". The agent can search it now.`);
+            loadCollections();
+        } catch (err) {
+            setMessage($('#runbook-message'), err.message, 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    });
 
-    // ------------------------------------------------------------------
-    // Models: the free demo models, plus any model the visitor's own key can use.
-    // Option values are "provider:model", e.g. "anthropic:claude-opus-5-6".
-    // ------------------------------------------------------------------
+    // ------------------------------------------------------------------ profile
+    let profileId = store.raw('userId') || 'AvishManiar21';
+    function showProfile() {
+        $('#profile-id').textContent = profileId;
+        $('#profile-avatar').textContent = initials(profileId);
+    }
+    $('#profile-btn').addEventListener('click', () => { $('#profile-input').value = profileId; openModal('profile-modal'); });
+    $('#profile-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const v = $('#profile-input').value.trim();
+        if (!v) return;
+        profileId = v;
+        localStorage.setItem('userId', v);
+        showProfile();
+        closeModal('profile-modal');
+        toast(`Chats are now saved as ${v}.`);
+    });
+
+    // ------------------------------------------------------------------ models and own keys
     const DEFAULT_MODEL = 'server:gemini-4-hydrogen';
     const PROVIDER_NAMES = { server: 'Demo', anthropic: 'Claude', openai: 'OpenAI', gemini: 'Gemini' };
     const KEY_HINTS = {
-        anthropic: 'Create a key at console.anthropic.com under API keys.',
-        openai: 'Create a key at platform.openai.com under API keys.',
-        gemini: 'Create a key at aistudio.google.com under Get API key.'
+        anthropic: 'Create one at console.anthropic.com under API keys. Starts with sk-ant-.',
+        openai: 'Create one at platform.openai.com under API keys. Starts with sk-.',
+        gemini: 'Create one at aistudio.google.com under Get API key.'
     };
-    const readJson = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) || fallback; } catch (e) { return fallback; } };
-    let providerKeys = readJson('providerKeys', {});      // provider -> key (this browser only)
-    let providerModels = readJson('providerModels', {});  // provider -> [{id, name}]
-    const modelNames = {};                                // model id -> display name
-    // Picked first when a key is added, if the key has them: fast, capable chat models
     const PREFERRED_MODELS = {
         gemini: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
         anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5'],
         openai: []
     };
+    let providerKeys = store.get('providerKeys', {});
+    let providerModels = store.get('providerModels', {});
+    const modelNames = { 'gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'gemini-3.5-flash': 'Gemini 3.5 Flash' };
+    const modelSelect = $('#model-select');
 
     function splitModel(value) {
         const v = value || DEFAULT_MODEL;
         const i = v.indexOf(':');
-        // Older visits saved plain names such as gemini-4-hydrogen
         return i === -1 ? { provider: 'server', model: v } : { provider: v.slice(0, i), model: v.slice(i + 1) };
     }
-
-    // Turns an API model id such as gemini-4-hydrogen into "Gemini 4 Hydrogen"
-    function prettyModelName(id) {
-        if (modelNames[id]) return modelNames[id];
-        return (id || '').split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+    function modelName(id) {
+        return modelNames[id] || String(id || '').split('-').map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
     }
 
     function buildModelOptions(selected) {
-        if (!modelSelector) return;
-        modelSelector.querySelectorAll('optgroup[data-provider]').forEach(g => g.remove());
+        $$('optgroup[data-provider]', modelSelect).forEach(g => g.remove());
         Object.keys(providerModels).forEach(provider => {
             const models = providerModels[provider] || [];
             if (!providerKeys[provider] || !models.length) return;
@@ -730,616 +613,266 @@ document.addEventListener('DOMContentLoaded', () => {
                 opt.textContent = m.name;
                 group.appendChild(opt);
             });
-            modelSelector.appendChild(group);
+            modelSelect.appendChild(group);
         });
-        let want = selected || localStorage.getItem('selectedModel') || DEFAULT_MODEL;
+        let want = selected || store.raw('selectedModel') || DEFAULT_MODEL;
         if (want.indexOf(':') === -1) want = `server:${want}`;
-        const known = Array.from(modelSelector.options).some(o => o.value === want);
-        modelSelector.value = known ? want : DEFAULT_MODEL;
-        updateModelDescription(modelSelector.value);
-    }
-
-    const modelDescription = document.getElementById('model-description');
-
-    function updateModelDescription(value) {
-        if (!modelDescription) return;
-        const { provider, model } = splitModel(value);
-        if (provider === 'server') {
-            modelDescription.textContent = model === 'gemini-3.5-flash' ? 'Free demo model (alternative)' : 'Free demo model (fast)';
-        } else {
-            modelDescription.textContent = `Uses your ${PROVIDER_NAMES[provider]} key`;
-        }
-    }
-
-    if (modelSelector) {
-        buildModelOptions();
-        modelSelector.addEventListener('change', () => {
-            localStorage.setItem('selectedModel', modelSelector.value);
-            updateModelDescription(modelSelector.value);
-            logTerminalLine(`Switched to ${prettyModelName(splitModel(modelSelector.value).model)}`, 'sys');
-        });
-    }
-
-    // Own-key window
-    const keysModal = document.getElementById('keys-modal');
-    const keysForm = document.getElementById('keys-form');
-    const keysProvider = document.getElementById('keys-provider');
-    const keysInput = document.getElementById('keys-input');
-    const keysStatus = document.getElementById('keys-status');
-    const keysHint = document.getElementById('keys-hint');
-    const keysSaved = document.getElementById('keys-saved');
-
-    function setKeysStatus(message, ok) {
-        keysStatus.textContent = message;
-        keysStatus.style.color = ok ? '#4ade80' : '#f87171';
-    }
-
-    function refreshKeysWindow() {
-        const provider = keysProvider.value;
-        keysHint.textContent = KEY_HINTS[provider];
-        const key = providerKeys[provider];
-        keysInput.value = '';
-        keysInput.placeholder = key ? `Saved key ending in ${key.slice(-4)} (paste a new one to replace it)` : 'Paste your API key';
+        modelSelect.value = Array.from(modelSelect.options).some(o => o.value === want) ? want : DEFAULT_MODEL;
         const saved = Object.keys(providerKeys).filter(p => providerKeys[p]);
-        keysSaved.textContent = saved.length
+        $('#keys-btn').lastChild.textContent = saved.length ? 'Manage keys' : 'Use your own key';
+    }
+    modelSelect.addEventListener('change', () => {
+        localStorage.setItem('selectedModel', modelSelect.value);
+        logActivity(`Model set to ${modelName(splitModel(modelSelect.value).model)}`);
+    });
+
+    function refreshKeyForm() {
+        const provider = $('#keys-provider').value;
+        const key = providerKeys[provider];
+        $('#keys-hint').textContent = KEY_HINTS[provider];
+        $('#keys-input').value = '';
+        $('#keys-input').placeholder = key ? `Saved key ending in ${key.slice(-4)}. Paste a new one to replace it.` : 'Paste your API key';
+        $('#keys-remove').hidden = !key;
+        const saved = Object.keys(providerKeys).filter(p => providerKeys[p]);
+        $('#keys-saved').textContent = saved.length
             ? 'Saved in this browser: ' + saved.map(p => `${PROVIDER_NAMES[p]} (${(providerModels[p] || []).length} models)`).join(', ')
-            : 'No keys saved in this browser.';
+            : '';
     }
-
-    function openKeysWindow() {
-        setKeysStatus('', true);
-        const current = splitModel(modelSelector ? modelSelector.value : '').provider;
-        if (PROVIDER_NAMES[current] && current !== 'server') keysProvider.value = current;
-        refreshKeysWindow();
-        keysModal.style.display = 'flex';
-        keysInput.focus();
-    }
-
-    const openKeysBtn = document.getElementById('open-keys-btn');
-    if (openKeysBtn && keysModal) {
-        openKeysBtn.addEventListener('click', openKeysWindow);
-        document.getElementById('keys-close').addEventListener('click', () => { keysModal.style.display = 'none'; });
-        keysProvider.addEventListener('change', () => { setKeysStatus('', true); refreshKeysWindow(); });
-
-        document.getElementById('keys-remove').addEventListener('click', () => {
-            const provider = keysProvider.value;
-            delete providerKeys[provider];
-            delete providerModels[provider];
-            localStorage.setItem('providerKeys', JSON.stringify(providerKeys));
-            localStorage.setItem('providerModels', JSON.stringify(providerModels));
-            buildModelOptions();
-            refreshKeysWindow();
-            setKeysStatus(`${PROVIDER_NAMES[provider]} key removed from this browser.`, true);
-        });
-
-        keysForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            const provider = keysProvider.value;
-            const key = keysInput.value.trim() || providerKeys[provider];
-            if (!key) { setKeysStatus('Paste a key first.', false); return; }
-            setKeysStatus('Checking the key and loading its models...', true);
-            try {
-                const res = await apiFetch(`${API_BASE}/api/models`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Provider-Key': key },
-                    body: JSON.stringify({ provider })
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) { setKeysStatus(data.error || `Server returned HTTP ${res.status}`, false); return; }
-                if (!data.models.length) { setKeysStatus('The key works, but it has no chat models.', false); return; }
-                providerKeys[provider] = key;
-                providerModels[provider] = data.models;
-                localStorage.setItem('providerKeys', JSON.stringify(providerKeys));
-                localStorage.setItem('providerModels', JSON.stringify(providerModels));
-                const ids = data.models.map(m => m.id);
-                const pick = data.models.find(m => m.id === (PREFERRED_MODELS[provider] || []).find(id => ids.includes(id))) || data.models[0];
-                buildModelOptions(`${provider}:${pick.id}`);
-                localStorage.setItem('selectedModel', modelSelector.value);
-                refreshKeysWindow();
-                setKeysStatus(`Key works: ${data.models.length} models added. ${pick.name} is selected.`, true);
-                logTerminalLine(`Loaded ${data.models.length} ${PROVIDER_NAMES[provider]} models from your key`, 'sys');
-            } catch (err) {
-                setKeysStatus('Could not reach the SentinelOps server. It may be waking up; try again in a minute.', false);
-            }
-        });
-    }
-
-    // Load saved user ID preference
-    const savedUserId = localStorage.getItem('userId') || 'AvishManiar21';
-    if (userIdInput) {
-        userIdInput.value = savedUserId;
-    }
-
-    // Update sidebar username display
-    function updateSidebarUsername(userId) {
-        const sidebarUsername = document.getElementById('sidebar-username');
-        const sidebarAvatar = document.getElementById('sidebar-avatar');
-        if (sidebarUsername) {
-            sidebarUsername.textContent = userId;
-        }
-        if (sidebarAvatar && userId) {
-            // Create initials from user ID
-            const initials = userId
-                .split(/[_\-\.]/)
-                .map(part => part[0])
-                .join('')
-                .toUpperCase()
-                .substring(0, 2);
-            sidebarAvatar.textContent = initials || 'AM';
-        }
-    }
-
-    // Initial sidebar update
-    updateSidebarUsername(savedUserId);
-
-    // Save user ID when changed
-    if (userIdInput) {
-        userIdInput.addEventListener('change', () => {
-            const newUserId = userIdInput.value.trim() || 'AvishManiar21';
-            localStorage.setItem('userId', newUserId);
-            updateSidebarUsername(newUserId);
-            logTerminalLine(`User ID changed to: ${newUserId}`, 'sys');
-        });
-
-        userIdInput.addEventListener('input', () => {
-            const newUserId = userIdInput.value.trim() || 'AvishManiar21';
-            updateSidebarUsername(newUserId);
-        });
-    }
-
-    function appendChatMessage(sender, text, modelUsed, groundingSources) {
-        const msg = document.createElement('div');
-        msg.className = `message ${sender}`;
-        let bubble = `<div class="message-bubble">${text}</div>`;
-        if (sender === 'agent' && modelUsed) {
-            bubble += `<div class="model-badge">${prettyModelName(modelUsed)}</div>`;
-        }
-        // Add grounding sources if available
-        if (sender === 'agent' && groundingSources && groundingSources.length > 0) {
-            bubble += '<div class="grounding-sources">';
-            bubble += '<div class="grounding-header">📚 MongoDB Atlas Vector Search Results</div>';
-            groundingSources.forEach((source, idx) => {
-                const scorePercent = Math.round(source.score * 100);
-                bubble += `
-                    <div class="grounding-item">
-                        <span class="grounding-rank">#${idx + 1}</span>
-                        <span class="grounding-title">${source.title}</span>
-                        <span class="grounding-score">${scorePercent}% match</span>
-                    </div>
-                `;
-            });
-            bubble += '</div>';
-        }
-        msg.innerHTML = bubble;
-        chatMessages.appendChild(msg);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-    }
-
-    async function handleChat() {
-        const query = chatInput.value.trim();
-        if (!query) return;
-
-        const selected = splitModel(modelSelector ? modelSelector.value : DEFAULT_MODEL);
-        const selectedModel = selected.model;
-        if (selected.provider !== 'server' && !providerKeys[selected.provider]) {
-            appendChatMessage('agent', `⚠️ <strong>No ${PROVIDER_NAMES[selected.provider]} key saved.</strong> Add it with "Own API key".`);
-            return;
-        }
-        const currentUserId = userIdInput ? userIdInput.value.trim() || 'AvishManiar21' : 'AvishManiar21';
-
-        // Append user prompt
-        appendChatMessage('user', query);
-        chatInput.value = '';
-
-        // Add mock thinking indicator
-        const thinkingBubble = document.createElement('div');
-        thinkingBubble.className = 'message agent thinking';
-        const modelName = prettyModelName(selectedModel);
-        thinkingBubble.innerHTML = `<div class="message-bubble"><span class="loading-dots">${modelName} is searching runbooks and reasoning...</span></div>`;
-        chatMessages.appendChild(thinkingBubble);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-
-        logTerminalLine(`Received SRE request: "${query}" [User: ${currentUserId}, Model: ${selectedModel}]`, 'sys');
-
-        try {
-            const chatHeaders = { 'Content-Type': 'application/json' };
-            if (selected.provider !== 'server') chatHeaders['X-Provider-Key'] = providerKeys[selected.provider];
-            const res = await apiFetch(`${API_BASE}/api/chat`, {
-                method: 'POST',
-                headers: chatHeaders,
-                body: JSON.stringify({
-                    message: query,
-                    user_id: currentUserId,
-                    model: selectedModel,
-                    provider: selected.provider
-                })
-            });
-
-            // Remove thinking bubble
-            chatMessages.removeChild(thinkingBubble);
-
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-                const reason = data.error || `Server returned HTTP ${res.status}`;
-                appendChatMessage('agent', `⚠️ <strong>Could not answer</strong>: ${escapeHtml(reason)}`);
-                logTerminalLine(`Chat request failed: ${reason}`, 'error');
-                return;
-            }
-
-            // Render agent completion with model badge and grounding sources
-            appendChatMessage('agent', data.response, data.model_used || selectedModel, data.grounding_sources);
-
-            // Stream captured operational traces
-            streamTraces(data.traces);
-            
-            // Auto refresh database explorer collections
-            fetchDatabaseCollections();
-
-        } catch (err) {
-            chatMessages.removeChild(thinkingBubble);
-            appendChatMessage('agent', `❌ <strong>Could not reach the SentinelOps server.</strong> It may be waking up (free hosting sleeps when idle); try again in a minute.`);
-            logTerminalLine(`Failed to query SRE API: ${err.message}`, 'error');
-        }
-    }
-
-    sendBtn.addEventListener('click', handleChat);
-    chatInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') handleChat();
+    $('#keys-btn').addEventListener('click', () => { setMessage($('#keys-message'), ''); refreshKeyForm(); openModal('keys-modal'); });
+    $('#keys-provider').addEventListener('change', () => { setMessage($('#keys-message'), ''); refreshKeyForm(); });
+    $('#keys-remove').addEventListener('click', () => {
+        const provider = $('#keys-provider').value;
+        delete providerKeys[provider];
+        delete providerModels[provider];
+        store.set('providerKeys', providerKeys);
+        store.set('providerModels', providerModels);
+        buildModelOptions();
+        refreshKeyForm();
+        setMessage($('#keys-message'), `${PROVIDER_NAMES[provider]} key removed from this browser.`, 'ok');
     });
-
-    // ---------------------------------------------------------
-    // 5. Live incidents (UptimeRobot -> diagnosis -> GitHub issue)
-    // ---------------------------------------------------------
-    const incidentsList = document.getElementById('incidents-list');
-    const issuesList = document.getElementById('issues-list');
-
-    function timeAgo(iso) {
-        if (!iso) return '';
-        const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-        if (s < 60) return 'just now';
-        if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-        if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-        return `${Math.floor(s / 86400)} days ago`;
-    }
-
-    function renderIncidents(items, githubEnabled) {
-        setNotificationsFromIncidents(items);
-        if (!incidentsList) return;
-        if (!items.length) {
-            incidentsList.innerHTML = '<p class="section-desc">No incidents yet. When a monitored app goes down, it shows up here.</p>';
-        } else {
-            incidentsList.innerHTML = items.map(inc => {
-                const resolved = inc.status === 'resolved';
-                const badge = resolved ? 'RESOLVED' : (inc.status === 'diagnosing' ? 'DIAGNOSING' : inc.severity);
-                const when = resolved ? `Resolved ${timeAgo(inc.resolved_at)}` : `Opened ${timeAgo(inc.created_at)}`;
-                const sources = (inc.grounding_sources || []).map(s => `${escapeHtml(s.title)} (${Math.round(s.score * 100)}%)`).join(' · ');
-                const issue = inc.issue_url ? ` · <a href="${escapeHtml(inc.issue_url)}" target="_blank" rel="noopener">Issue #${inc.issue_number}</a>` : '';
-                const diagnosis = inc.diagnosis
-                    ? `<details><summary>Diagnosis</summary><div style="white-space:pre-wrap;margin-top:6px;">${escapeHtml(inc.diagnosis)}</div></details>`
-                    : (inc.status === 'diagnosing' ? '<p>Agent is diagnosing...</p>' : '');
-                return `<div class="incident-item ${resolved ? 'resolved' : 'high-alert'}">
-                    <div class="incident-badge">${escapeHtml(badge)}</div>
-                    <div class="incident-info">
-                        <h3>${escapeHtml(inc.title)}</h3>
-                        <p>${escapeHtml(inc.details)}</p>
-                        ${sources ? `<p><strong>Runbooks:</strong> ${sources}</p>` : ''}
-                        ${diagnosis}
-                        <span class="timestamp-label">${when} · ${escapeHtml(inc.source)}${issue}</span>
-                    </div>
-                    ${resolved ? '<span class="check-mark">✓</span>' : ''}
-                </div>`;
-            }).join('');
-        }
-        if (issuesList) {
-            const withIssues = items.filter(i => i.issue_url);
-            if (!githubEnabled) {
-                issuesList.innerHTML = '<p class="section-desc">GitHub issue creation is not configured on the server.</p>';
-            } else if (!withIssues.length) {
-                issuesList.innerHTML = '<p class="section-desc">No issues opened yet.</p>';
-            } else {
-                issuesList.innerHTML = withIssues.slice(0, 8).map(i => `<div class="incident-item ${i.status === 'resolved' ? 'resolved' : 'high-alert'}">
-                    <div class="incident-badge">${i.status === 'resolved' ? 'CLOSED' : 'OPEN'}</div>
-                    <div class="incident-info"><h3><a href="${escapeHtml(i.issue_url)}" target="_blank" rel="noopener">#${i.issue_number} ${escapeHtml(i.title)}</a></h3>
-                    <span class="timestamp-label">${timeAgo(i.created_at)}</span></div></div>`).join('');
-            }
-        }
-    }
-
-    let incidentPoll = null;
-    async function refreshIncidents() {
-        if (!incidentsList || !accessCode) return;
+    $('#keys-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const provider = $('#keys-provider').value;
+        const key = $('#keys-input').value.trim() || providerKeys[provider];
+        if (!key) { setMessage($('#keys-message'), 'Paste a key first.', 'error'); return; }
+        const btn = $('#keys-submit');
+        btn.disabled = true;
+        setMessage($('#keys-message'), `Checking the key with ${PROVIDER_NAMES[provider]}...`);
         try {
-            const res = await apiFetch(`${API_BASE}/api/incidents`);
-            if (!res.ok) return;
-            const data = await res.json();
-            renderIncidents(data.incidents || [], data.github_issues);
-            // Poll faster while an incident is being diagnosed
-            clearTimeout(incidentPoll);
-            const busy = (data.incidents || []).some(i => i.status === 'diagnosing');
-            incidentPoll = setTimeout(refreshIncidents, busy ? 4000 : 30000);
+            const data = await api('/api/models', { json: { provider }, headers: { 'X-Provider-Key': key } });
+            if (!data.models || !data.models.length) throw new Error('That key works, but it has no chat models available.');
+            providerKeys[provider] = key;
+            providerModels[provider] = data.models;
+            store.set('providerKeys', providerKeys);
+            store.set('providerModels', providerModels);
+            const ids = data.models.map(m => m.id);
+            const prefer = (PREFERRED_MODELS[provider] || []).find(id => ids.includes(id)) || ids[0];
+            buildModelOptions(`${provider}:${prefer}`);
+            localStorage.setItem('selectedModel', modelSelect.value);
+            refreshKeyForm();
+            setMessage($('#keys-message'), `Key works. Added ${data.models.length} models and selected ${modelName(prefer)}.`, 'ok');
+            logActivity(`Added ${data.models.length} ${PROVIDER_NAMES[provider]} models`, 'ok');
         } catch (err) {
-            incidentsList.innerHTML = '<p class="section-desc">Could not load incidents. The server may be waking up.</p>';
-            clearTimeout(incidentPoll);
-            incidentPoll = setTimeout(refreshIncidents, 15000);
-        }
-    }
-    refreshIncidents();
-
-    // ---------------------------------------------------------
-    // 6. SRE Manuals / Wikis Vector Grounding Ingester
-    // ---------------------------------------------------------
-    const manualTitle = document.getElementById('manual-title');
-    const manualContent = document.getElementById('manual-content');
-    const chunkSlider = document.getElementById('chunk-slider');
-    const sliderOut = document.getElementById('slider-out');
-    const embedSubmitBtn = document.getElementById('embed-submit-btn');
-    const indexerTerminal = document.getElementById('indexer-terminal-screen');
-
-    chunkSlider.addEventListener('input', () => {
-        sliderOut.textContent = chunkSlider.value;
-    });
-
-    function logIndexerLine(msg, status = 'info') {
-        const time = new Date().toLocaleTimeString();
-        const line = document.createElement('div');
-        let col = status === 'sys' ? 'text-muted' : status === 'success' ? 'text-success' : '';
-        line.innerHTML = `[${time}] [<span class="${col}">${status.toUpperCase()}</span>] ${msg}`;
-        indexerTerminal.appendChild(line);
-        indexerTerminal.scrollTop = indexerTerminal.scrollHeight;
-    }
-
-    embedSubmitBtn.addEventListener('click', async () => {
-        const title = manualTitle.value.trim();
-        const content = manualContent.value.trim();
-
-        if (!title || !content) {
-            alert('Please fill out both the runbook Title and Content.');
-            return;
-        }
-
-        indexerTerminal.innerHTML = '';
-        logIndexerLine('Initializing text grounding ingestion workflow...', 'sys');
-        logIndexerLine(`Chunk limits computed at max ${chunkSlider.value} characters.`, 'info');
-
-        try {
-            embedSubmitBtn.setAttribute('disabled', 'true');
-            embedSubmitBtn.textContent = 'Vectorizing & Uploading...';
-
-            const res = await apiFetch(`${API_BASE}/api/runbook/ingest`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ title, content })
-            });
-
-            embedSubmitBtn.removeAttribute('disabled');
-            embedSubmitBtn.textContent = 'Embed & Upload to MongoDB Atlas';
-
-            if (!res.ok) throw new Error('Ingestion API returned error');
-            const data = await res.json();
-
-            // Render log traces inside ingester terminal
-            if (data.traces) {
-                data.traces.forEach(t => {
-                    let clean = t.replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \[[A-Z]+\] /, '');
-                    if (clean.includes('Document indexed successfully') || clean.includes('indexed successfully')) {
-                        logIndexerLine(clean, 'success');
-                    } else if (clean.includes('Generating 768-dimension')) {
-                        logIndexerLine(clean, 'info');
-                    } else if (clean.includes('GCS') || clean.includes('Cloud Storage')) {
-                        logIndexerLine(clean, 'success');
-                    } else {
-                        logIndexerLine(clean, 'sys');
-                    }
-                });
-            }
-
-            // Show GCS backup URL if available
-            if (data.gcs_url && data.gcs_url.startsWith('gs://')) {
-                logIndexerLine(`✓ Backup saved to Google Cloud Storage: ${data.gcs_url}`, 'success');
-            }
-
-            logIndexerLine(`Pipeline compilation successful. Grounding database synchronized!`, 'success');
-
-            // Reset inputs
-            manualTitle.value = '';
-            manualContent.value = '';
-
-            // Update database tabs
-            fetchDatabaseCollections();
-
-        } catch (err) {
-            embedSubmitBtn.removeAttribute('disabled');
-            embedSubmitBtn.textContent = 'Embed & Upload to MongoDB Atlas';
-            logIndexerLine(`Ingestion pipeline collapsed: ${err.message}`, 'sys');
-            logIndexerLine('Error contacting Python grounding service. Check API logs.', 'sys');
-        }
-    });
-
-    // ---------------------------------------------------------
-    // 7. Webhook Alert Tester
-    // ---------------------------------------------------------
-    const webhookUrlDisplay = document.getElementById('webhook-url');
-    const testWebhookBtn = document.getElementById('test-webhook-btn');
-    const webhookResponse = document.getElementById('webhook-response');
-    const webhookResponseText = document.getElementById('webhook-response-text');
-
-    // Display webhook URL
-    if (webhookUrlDisplay) {
-        webhookUrlDisplay.textContent = `${API_BASE}/api/webhook/alert`;
-    }
-
-    const testWebhookUpBtn = document.getElementById('test-webhook-up-btn');
-
-    async function sendTestAlert(button, status) {
-        const label = button.textContent;
-        try {
-            button.setAttribute('disabled', 'true');
-            button.textContent = 'Sending...';
-            const res = await apiFetch(`${API_BASE}/api/incidents/test`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status })
-            });
-            const data = await res.json();
-            webhookResponse.style.display = 'block';
-            webhookResponseText.textContent = JSON.stringify(data, null, 2);
-            refreshIncidents();
-        } catch (err) {
-            webhookResponse.style.display = 'block';
-            webhookResponseText.textContent = `Error: ${err.message}`;
+            setMessage($('#keys-message'), err.message, 'error');
         } finally {
-            button.removeAttribute('disabled');
-            button.textContent = label;
+            btn.disabled = false;
         }
+    });
+
+    // ------------------------------------------------------------------ activity log
+    function logActivity(text, kind) {
+        const log = $('#activity-log');
+        const empty = $('.activity-empty', log);
+        if (empty) empty.remove();
+        const li = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+        const span = document.createElement('span');
+        span.textContent = text;
+        if (kind) span.className = `is-${kind}`;
+        li.append(time, span);
+        log.appendChild(li);
+        log.scrollTop = log.scrollHeight;
+    }
+    function resetActivity() {
+        $('#activity-log').innerHTML = '<li class="activity-empty">Tool calls and searches show up here while the agent works.</li>';
+    }
+    $('#activity-clear').addEventListener('click', resetActivity);
+
+    function logTraces(traces) {
+        (traces || []).forEach(raw => {
+            const line = String(raw).replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \[[A-Z]+\] /, '').trim();
+            if (!line) return;
+            const lower = line.toLowerCase();
+            const kind = lower.includes('error') || lower.includes('failed') ? 'error'
+                : lower.includes('tool triggered') || lower.includes('mcp') ? 'tool'
+                : lower.includes('success') || lower.includes('complete') ? 'ok' : '';
+            logActivity(line.length > 300 ? line.slice(0, 300) + '...' : line, kind);
+        });
     }
 
-    if (testWebhookBtn) testWebhookBtn.addEventListener('click', () => sendTestAlert(testWebhookBtn, 'down'));
-    if (testWebhookUpBtn) testWebhookUpBtn.addEventListener('click', () => sendTestAlert(testWebhookUpBtn, 'up'));
+    // ------------------------------------------------------------------ chat
+    const chatInput = $('#chat-input');
+    const messages = $('#chat-messages');
+    let sending = false;
 
-    // Auto-fetch data on startup
-    fetchDatabaseCollections();
+    function scrollChat() { const s = $('#chat-scroll'); s.scrollTop = s.scrollHeight; }
 
-    // ---------------------------------------------------------
-    // 12. System Status Monitoring
-    // ---------------------------------------------------------
-    const statusBadge = document.querySelector('.credit-status-badge');
-    const statusDot = document.querySelector('.credit-dot');
-    const statusText = document.querySelector('.status-text');
-    let statusDetailsPanel = null;
-
-    // Create status details panel
-    function createStatusDetailsPanel() {
-        const panel = document.createElement('div');
-        panel.className = 'status-details-panel';
-        panel.style.display = 'none';
-        panel.innerHTML = `
-            <div class="status-details-header">
-                <h3>System Health</h3>
-                <button class="close-status-panel">×</button>
-            </div>
-            <div class="status-details-body">
-                <div class="status-service">
-                    <div class="status-service-header">
-                        <span class="status-service-icon" data-service="backend">●</span>
-                        <span class="status-service-name">Backend API</span>
-                    </div>
-                    <span class="status-service-message" data-service="backend">Checking...</span>
-                </div>
-                <div class="status-service">
-                    <div class="status-service-header">
-                        <span class="status-service-icon" data-service="vertex_ai">●</span>
-                        <span class="status-service-name">Vertex AI / Gemini</span>
-                    </div>
-                    <span class="status-service-message" data-service="vertex_ai">Checking...</span>
-                </div>
-                <div class="status-service">
-                    <div class="status-service-header">
-                        <span class="status-service-icon" data-service="mongodb">●</span>
-                        <span class="status-service-name">MongoDB Atlas</span>
-                    </div>
-                    <span class="status-service-message" data-service="mongodb">Checking...</span>
-                </div>
-                <div class="status-service">
-                    <div class="status-service-header">
-                        <span class="status-service-icon" data-service="mcp_server">●</span>
-                        <span class="status-service-name">MongoDB MCP Server</span>
-                    </div>
-                    <span class="status-service-message" data-service="mcp_server">Checking...</span>
-                </div>
-            </div>
-            <div class="status-details-footer">
-                <span class="status-timestamp">Last checked: Never</span>
-            </div>
-        `;
-        document.body.appendChild(panel);
-        return panel;
+    function addUserMessage(text) {
+        $('#chat-empty').hidden = true;
+        const el = document.createElement('div');
+        el.className = 'msg msg-user';
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        bubble.textContent = text;
+        el.appendChild(bubble);
+        messages.appendChild(el);
+        scrollChat();
     }
 
-    statusDetailsPanel = createStatusDetailsPanel();
-
-    // Update status badge based on health data
-    function updateSystemStatus(healthData) {
-        const overallStatus = healthData.overall_status || 'unknown';
-
-        // Update badge appearance
-        statusBadge.setAttribute('data-status', overallStatus);
-
-        // Update status text
-        const statusMessages = {
-            'online': 'All Systems Operational',
-            'degraded': 'Partial Service Available',
-            'offline': 'Service Unavailable',
-            'unknown': 'Status Unknown'
-        };
-        statusText.textContent = `System Status: ${statusMessages[overallStatus] || 'Unknown'}`;
-
-        // Update details panel if exists
-        if (healthData.services) {
-            Object.keys(healthData.services).forEach(serviceName => {
-                const service = healthData.services[serviceName];
-                const icon = statusDetailsPanel.querySelector(`[data-service="${serviceName}"].status-service-icon`);
-                const message = statusDetailsPanel.querySelector(`[data-service="${serviceName}"].status-service-message`);
-
-                if (icon && message) {
-                    icon.setAttribute('data-status', service.status);
-                    message.textContent = service.message || 'Unknown';
-                }
-            });
-        }
-
-        // Update timestamp
-        const timestamp = statusDetailsPanel.querySelector('.status-timestamp');
-        if (timestamp && healthData.timestamp) {
-            const date = new Date(healthData.timestamp);
-            timestamp.textContent = `Last checked: ${date.toLocaleTimeString()}`;
-        }
+    function addAgentMessage(opts) {
+        const el = document.createElement('div');
+        el.className = 'msg msg-agent' + (opts.error ? ' msg-error' : '');
+        const head = `<div class="msg-head"><span class="avatar">SO</span><span>${esc(opts.model ? modelName(opts.model) : 'SentinelOps')}</span></div>`;
+        let body;
+        if (opts.pending) body = '<div class="typing" aria-label="Working"><span></span><span></span><span></span></div>';
+        else body = `<div class="md">${opts.error ? `<p>${esc(opts.text)}</p>` : md(opts.text)}</div>`;
+        const sources = opts.sources && opts.sources.length
+            ? `<div class="sources"><span class="sources-head">Runbooks used</span>${matchesHtml(opts.sources)}</div>` : '';
+        el.innerHTML = head + body + sources;
+        messages.appendChild(el);
+        scrollChat();
+        return el;
     }
 
-    // Fetch health status
-    async function fetchHealthStatus() {
+    function autosize() {
+        chatInput.style.height = 'auto';
+        chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + 'px';
+    }
+    chatInput.addEventListener('input', autosize);
+    chatInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
+    });
+    $('#chat-form').addEventListener('submit', e => { e.preventDefault(); sendChat(); });
+    $$('.suggestion').forEach(b => b.addEventListener('click', () => { chatInput.value = b.textContent; autosize(); sendChat(); }));
+
+    async function sendChat() {
+        const text = chatInput.value.trim();
+        if (!text || sending) return;
+        const sel = splitModel(modelSelect.value);
+        if (sel.provider !== 'server' && !providerKeys[sel.provider]) {
+            toast(`No ${PROVIDER_NAMES[sel.provider]} key is saved. Add it under "Use your own key".`, 'error');
+            return;
+        }
+        sending = true;
+        $('#chat-send').disabled = true;
+        addUserMessage(text);
+        chatInput.value = '';
+        autosize();
+        const pending = addAgentMessage({ pending: true, model: sel.model });
+        logActivity(`Question sent to ${modelName(sel.model)}`);
+
+        const headers = {};
+        if (sel.provider !== 'server') headers['X-Provider-Key'] = providerKeys[sel.provider];
         try {
-            const res = await apiFetch(`${API_BASE}/api/health`);
-            const data = await res.json();
-            updateSystemStatus(data);
-        } catch (err) {
-            console.error('Health check failed:', err);
-            updateSystemStatus({
-                overall_status: 'offline',
-                services: {
-                    backend: { status: 'offline', message: 'Cannot reach backend' },
-                    vertex_ai: { status: 'unknown', message: 'Not checked' },
-                    mongodb: { status: 'unknown', message: 'Not checked' },
-                    mcp_server: { status: 'unknown', message: 'Not checked' }
-                }
+            const data = await api('/api/chat', {
+                headers,
+                json: { message: text, user_id: profileId, model: sel.model, provider: sel.provider }
             });
+            pending.remove();
+            addAgentMessage({ text: data.response || 'The model returned an empty answer.', model: data.model_used || sel.model, sources: data.grounding_sources });
+            logTraces(data.traces);
+            logActivity('Answer received', 'ok');
+            loadCollections();
+        } catch (err) {
+            pending.remove();
+            addAgentMessage({ text: err.message, error: true, model: sel.model });
+            if (err.data) logTraces(err.data.traces);
+            logActivity(err.message, 'error');
+        } finally {
+            sending = false;
+            $('#chat-send').disabled = false;
+            chatInput.focus();
         }
     }
 
-    // Toggle status details panel
-    statusBadge.addEventListener('click', () => {
-        if (statusDetailsPanel.style.display === 'none') {
-            statusDetailsPanel.style.display = 'block';
-            fetchHealthStatus(); // Refresh on open
-        } else {
-            statusDetailsPanel.style.display = 'none';
+    // ------------------------------------------------------------------ search
+    const searchInput = $('#search-input');
+    const searchBox = $('#search-results');
+    let searchItems = [];
+    let searchIndex = -1;
+
+    function runSearch() {
+        const q = searchInput.value.trim().toLowerCase();
+        if (q.length < 2) { searchBox.hidden = true; return; }
+        const has = s => String(s || '').toLowerCase().includes(q);
+        const groups = [
+            { name: 'Runbooks', view: 'runbooks', items: state.runbooks.filter(r => has(r.title) || has(r.content)).slice(0, 5).map(r => ({ title: r.title, preview: r.content })) },
+            { name: 'Incidents', view: 'incidents', items: state.incidents.filter(i => has(i.title) || has(i.details)).slice(0, 3).map(i => ({ title: i.title, preview: i.details })) },
+            { name: 'Chats', view: 'database', items: state.sessions.filter(s => has(s.user_message) || has(s.agent_response)).slice(0, 4).map(s => ({ title: s.user_message, preview: s.user_id + ' · ' + timeAgo(s.timestamp) })) },
+            { name: 'Profiles', view: 'database', items: state.users.filter(u => has(u.username) || has(u.user_id) || has(u.ai_synthesis_summary)).slice(0, 3).map(u => ({ title: u.username || u.user_id, preview: u.project_role || '', collection: 'users' })) }
+        ].filter(g => g.items.length);
+
+        searchItems = [];
+        searchBox.innerHTML = groups.length ? groups.map(g => `<div class="search-group">${esc(g.name)}</div>` + g.items.map(item => {
+            searchItems.push({ view: g.view, title: item.title, collection: item.collection });
+            return `<button type="button" class="search-item" role="option" data-i="${searchItems.length - 1}"><span class="title">${esc(String(item.title).slice(0, 120))}</span><span class="preview">${esc(String(item.preview || '').slice(0, 140))}</span></button>`;
+        }).join('')).join('') : `<div class="search-empty">Nothing found for "${esc(q)}".</div>`;
+        searchIndex = -1;
+        searchBox.hidden = false;
+        $$('.search-item', searchBox).forEach(b => b.addEventListener('click', () => openResult(+b.dataset.i)));
+    }
+
+    function openResult(i) {
+        const item = searchItems[i];
+        if (!item) return;
+        searchBox.hidden = true;
+        searchInput.value = '';
+        if (item.view === 'runbooks') { $('#runbook-filter').value = item.title; renderRunbooks(); }
+        if (item.view === 'database') {
+            const col = item.collection || 'sessions';
+            $$('[data-collection]').forEach(x => x.classList.toggle('active', x.dataset.collection === col));
+            state.collection = col;
+            renderDatabase();
+        }
+        location.hash = '#' + item.view;
+        setTimeout(() => {
+            const match = $$(`#view-${item.view} .row-title`).find(el => el.textContent.trim() === String(item.title).slice(0, 140).trim());
+            const details = match && match.closest('details');
+            if (details) { details.open = true; details.scrollIntoView({ block: 'center' }); }
+        }, 60);
+    }
+
+    searchInput.addEventListener('input', runSearch);
+    searchInput.addEventListener('focus', runSearch);
+    searchInput.addEventListener('keydown', e => {
+        const buttons = $$('.search-item', searchBox);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!buttons.length) return;
+            searchIndex = (searchIndex + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+            buttons.forEach((b, i) => b.classList.toggle('active', i === searchIndex));
+            buttons[searchIndex].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            openResult(searchIndex >= 0 ? searchIndex : 0);
+        } else if (e.key === 'Escape') {
+            searchBox.hidden = true;
+            searchInput.blur();
         }
     });
 
-    // Close panel
-    statusDetailsPanel.querySelector('.close-status-panel').addEventListener('click', () => {
-        statusDetailsPanel.style.display = 'none';
-    });
+    // ------------------------------------------------------------------ start
+    function loadAll() {
+        loadIncidents();
+        loadCollections();
+    }
 
-    // Close panel when clicking outside
-    document.addEventListener('click', (e) => {
-        if (!statusBadge.contains(e.target) && !statusDetailsPanel.contains(e.target)) {
-            statusDetailsPanel.style.display = 'none';
-        }
-    });
-
-    // Initial health check
-    fetchHealthStatus();
-
-    // Auto-refresh every 30 seconds
-    setInterval(fetchHealthStatus, 30000);
-});
+    showView();
+    showProfile();
+    buildModelOptions();
+    resetActivity();
+    loadHealth();
+    setInterval(loadHealth, 60000);
+    if (accessCode) loadAll(); else needAccess('');
+})();

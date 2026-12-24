@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Documentation · SentinelOps</title>
+    <meta name="description" content="How to use SentinelOps: the console, connecting UptimeRobot, adding runbooks, using your own AI key, the API, and running it yourself.">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="site.css?v=4.0">
+    <script src="site.js?v=4.0"></script>
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="./" aria-label="SentinelOps home">
+                <svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>
+                SentinelOps
+            </a>
+            <nav class="site-nav" aria-label="Main">
+                <a href="./#how">How it works</a>
+                <a href="./#features">Features</a>
+                <a href="docs.html" aria-current="page">Docs</a>
+                <a href="security.html">Security</a>
+                <a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">GitHub</a>
+            </nav>
+            <div class="header-actions">
+                <button class="btn btn-ghost btn-icon" type="button" data-theme-toggle aria-label="Switch theme"><svg class="icon"><use href="icons.svg#moon"/></svg></button>
+                <a class="btn btn-primary btn-hide-sm" href="app.html">Open console</a>
+                <button class="btn btn-ghost btn-icon nav-toggle" type="button" data-nav-toggle aria-label="Menu" aria-expanded="false"><svg class="icon"><use href="icons.svg#menu"/></svg></button>
+            </div>
+        </div>
+    </header>
+
+    <main id="main" class="container">
+        <div class="page-head">
+            <span class="eyebrow">Documentation</span>
+            <h1>Using SentinelOps</h1>
+            <p>Everything you need to use the console, connect a monitor, add runbooks, call the API, or run your own copy.</p>
+        </div>
+
+        <div class="docs-layout">
+            <nav class="docs-toc" aria-label="On this page">
+                <h4>On this page</h4>
+                <ul>
+                    <li><a href="#start">Getting started</a></li>
+                    <li><a href="#console">The console</a></li>
+                    <li><a href="#uptimerobot">Connect UptimeRobot</a></li>
+                    <li><a href="#github">GitHub issues</a></li>
+                    <li><a href="#runbooks">Adding runbooks</a></li>
+                    <li><a href="#own-key">Your own AI key</a></li>
+                    <li><a href="#api">API reference</a></li>
+                    <li><a href="#limits">Limits and errors</a></li>
+                    <li><a href="#self-host">Run it yourself</a></li>
+                </ul>
+            </nav>
+
+            <article class="prose">
+                <h2 id="start">Getting started</h2>
+                <p>Open the <a href="app.html">console</a> and enter the access code you were given. The code is saved in your browser, so you only enter it once.</p>
+                <div class="callout">
+                    <svg class="icon"><use href="icons.svg#info"/></svg>
+                    <span>The demo server runs on a free plan and goes to sleep when nobody uses it. The first request after a quiet spell can take up to a minute while it wakes up.</span>
+                </div>
+                <p>A good first run:</p>
+                <ol>
+                    <li>Go to <strong>Incidents</strong> and click <strong>Send test alert</strong>. A test incident appears and is diagnosed within about a minute.</li>
+                    <li>Click <strong>Mark as recovered</strong> to send the matching "Up" alert, which resolves it.</li>
+                    <li>Open <strong>Chat</strong> and ask something like "How do I fix a Redis connection exhaustion?". The answer lists the runbooks it used.</li>
+                </ol>
+
+                <h2 id="console">The console</h2>
+                <table>
+                    <thead><tr><th>Page</th><th>What it does</th></tr></thead>
+                    <tbody>
+                        <tr><td><strong>Overview</strong></td><td>Totals for incidents, runbooks, chats and profiles, the latest incidents, and service health.</td></tr>
+                        <tr><td><strong>Incidents</strong></td><td>Every alert with its status, severity, matched runbooks, diagnosis and GitHub issue. Includes the test alert buttons.</td></tr>
+                        <tr><td><strong>Chat</strong></td><td>Ask the agent about an outage. Choose the model, or add your own key. The activity log shows each tool call.</td></tr>
+                        <tr><td><strong>Runbooks</strong></td><td>Browse the runbook library and add new runbooks.</td></tr>
+                        <tr><td><strong>Database</strong></td><td>Read-only view of the profiles and chat sessions stored in MongoDB Atlas.</td></tr>
+                    </tbody>
+                </table>
+                <p>Press <kbd>/</kbd> anywhere in the console to search runbooks, chats and profiles.</p>
+
+                <h2 id="uptimerobot">Connect UptimeRobot</h2>
+                <p>In UptimeRobot, go to <strong>Integrations</strong>, add a <strong>Webhook</strong>, and use these settings:</p>
+                <table>
+                    <tbody>
+                        <tr><td>URL to notify</td><td><code>https://sentinelops-api-xrjl.onrender.com/api/webhook/alert?secret=YOUR_WEBHOOK_SECRET</code></td></tr>
+                        <tr><td>POST value</td><td>Send as JSON, with the body below</td></tr>
+                        <tr><td>Notify on</td><td>Up and Down events</td></tr>
+                    </tbody>
+                </table>
+<pre class="code-block">{
+  "monitor": "*monitorFriendlyName*",
+  "url": "*monitorURL*",
+  "alert_type": "*alertTypeFriendlyName*",
+  "details": "*alertDetails*",
+  "duration": "*alertDuration*",
+  "source": "uptimerobot"
+}</pre>
+                <p>Then attach the webhook to a monitor as an alert contact. UptimeRobot fills in the <code>*variables*</code> when it sends an alert.</p>
+                <p>The repository also has <code>scripts/setup_uptimerobot.py</code>, which creates the webhook and a monitor through the UptimeRobot API. Run it with <code>--dry-run</code> first to see what it will send.</p>
+                <h3>Other monitors</h3>
+                <p>Any tool that can send JSON works. SentinelOps reads <code>monitor</code>, <code>alert_type</code> (<code>Down</code> or <code>Up</code>), <code>details</code> and <code>url</code>. Send the secret as the <code>X-Webhook-Secret</code> header or the <code>secret</code> query parameter.</p>
+
+                <h2 id="github">GitHub issues</h2>
+                <p>If the server has <code>GITHUB_ISSUES_TOKEN</code> and <code>GITHUB_ISSUES_REPO</code> set, each new incident opens an issue with the diagnosis and the matched runbooks, labelled <code>incident</code> and its severity. A repeat alert for an open incident does not open a second issue. When the monitor reports the service is up, the issue gets a comment and is closed.</p>
+                <p>Use a fine-grained token that can only read and write issues on that one repository.</p>
+
+                <h2 id="runbooks">Adding runbooks</h2>
+                <p>Go to <strong>Runbooks</strong>, click <strong>Add runbook</strong>, and paste a title and the full text. It is embedded with <code>gemini-embedding-2</code> at 768 dimensions and stored in the <code>knowledge_vectors</code> collection, and it is searchable straight away.</p>
+                <p>Runbooks work best when each one covers a single failure: what it looks like, how to confirm it, and the exact steps to fix it.</p>
+
+                <h2 id="own-key">Your own AI key</h2>
+                <p>The demo models use a shared Gemini key with a daily limit. To use any model you have access to, open <strong>Chat</strong>, click <strong>Use your own key</strong>, and add a key:</p>
+                <table>
+                    <thead><tr><th>Provider</th><th>Where to create a key</th></tr></thead>
+                    <tbody>
+                        <tr><td>Claude</td><td>console.anthropic.com, under API keys</td></tr>
+                        <tr><td>OpenAI</td><td>platform.openai.com, under API keys</td></tr>
+                        <tr><td>Gemini</td><td>aistudio.google.com, under Get API key</td></tr>
+                    </tbody>
+                </table>
+                <p>SentinelOps checks the key and adds the chat models it can use to the model menu. Those models get the same tools as the demo model. The key is kept in your browser; see <a href="security.html#keys">how keys are handled</a>.</p>
+
+                <h2 id="api">API reference</h2>
+                <p>Base URL: <code>https://sentinelops-api-xrjl.onrender.com</code>. Every <code>/api/</code> route except the health check and webhooks needs the <code>X-Access-Code</code> header.</p>
+                <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>GET /api/health</code></td><td>Status of the API, Gemini, MongoDB and the MCP server. No access code needed.</td></tr>
+                        <tr><td><code>POST /api/chat</code></td><td>Ask the agent. Body: <code>message</code>, <code>user_id</code>, <code>model</code>, and optional <code>provider</code> (<code>anthropic</code>, <code>openai</code> or <code>gemini</code>) with the <code>X-Provider-Key</code> header.</td></tr>
+                        <tr><td><code>POST /api/models</code></td><td>List the chat models a key can use. Body: <code>provider</code>. Header: <code>X-Provider-Key</code>.</td></tr>
+                        <tr><td><code>POST /api/webhook/alert</code></td><td>Receive an alert. Needs the webhook secret. Returns <code>202</code> with <code>action</code>: <code>created</code>, <code>duplicate</code>, <code>resolved</code> or <code>ignored</code>.</td></tr>
+                        <tr><td><code>GET /api/incidents</code></td><td>Recent incidents, newest first.</td></tr>
+                        <tr><td><code>POST /api/incidents/test</code></td><td>Send a test alert. Body: <code>{"status": "down"}</code> or <code>{"status": "up"}</code>.</td></tr>
+                        <tr><td><code>POST /api/runbook/ingest</code></td><td>Add a runbook. Body: <code>title</code>, <code>content</code>.</td></tr>
+                        <tr><td><code>GET /api/db/collections</code></td><td>Recent profiles and chat sessions, the runbook library, and totals.</td></tr>
+                        <tr><td><code>GET /api/access/check</code></td><td>Returns <code>200</code> if the access code is valid.</td></tr>
+                    </tbody>
+                </table>
+                </div>
+<pre class="code-block">curl -X POST https://sentinelops-api-xrjl.onrender.com/api/chat \
+  -H "Content-Type: application/json" \
+  -H "X-Access-Code: YOUR_ACCESS_CODE" \
+  -d '{"message": "Kafka consumer lag is growing", "user_id": "me"}'</pre>
+
+                <h2 id="limits">Limits and errors</h2>
+                <ul>
+                    <li>AI routes allow <strong>5 requests a minute</strong> per visitor, and the shared demo key has a <strong>daily cap</strong>. Chats with your own key skip the daily cap.</li>
+                    <li><code>401</code> with <code>"code": "access_code"</code> means the access code is missing or wrong.</li>
+                    <li><code>429</code> means a limit was reached; the message says how long to wait.</li>
+                    <li><code>503</code> with <code>"code": "ai_quota"</code> or <code>"ai_busy"</code> means the AI provider is out of quota or overloaded.</li>
+                </ul>
+
+                <h2 id="self-host">Run it yourself</h2>
+                <p>The backend is a Flask app in a Docker image; the frontend is static files. You need a MongoDB Atlas cluster with a vector index named <code>vector_index</code> on <code>knowledge_vectors.embedding</code> (768 dimensions, cosine) and a Gemini API key.</p>
+<pre class="code-block">git clone https://github.com/AvishManiar21/SentinelOps-MemNexus.git
+cd SentinelOps-MemNexus
+cp .env.example .env        # then fill in the values below
+pip install -r requirements.txt
+python src/agent.py         # serves the API on http://localhost:5000</pre>
+                <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Variable</th><th>Purpose</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>MONGODB_URI</code></td><td>Atlas connection string.</td></tr>
+                        <tr><td><code>GEMINI_API_KEY</code></td><td>Key for chat, diagnosis and embeddings.</td></tr>
+                        <tr><td><code>GEMINI_MODEL</code>, <code>GEMINI_PRO_MODEL</code></td><td>The two demo chat models.</td></tr>
+                        <tr><td><code>ACCESS_CODE</code></td><td>Code visitors enter. Leave empty to open the API to anyone.</td></tr>
+                        <tr><td><code>WEBHOOK_SECRET</code></td><td>Shared secret for alert webhooks. Webhooks are refused when it is empty.</td></tr>
+                        <tr><td><code>AI_REQUESTS_PER_MINUTE</code>, <code>AI_REQUESTS_PER_DAY</code></td><td>Rate limits. Defaults: 5 and 150.</td></tr>
+                        <tr><td><code>GITHUB_ISSUES_TOKEN</code>, <code>GITHUB_ISSUES_REPO</code></td><td>Optional. Turns on GitHub issues.</td></tr>
+                        <tr><td><code>MCP_ENABLED</code></td><td>Starts the read-only MongoDB MCP server. Default: on.</td></tr>
+                    </tbody>
+                </table>
+                </div>
+                <p>To serve the frontend locally, run <code>python -m http.server 8080</code> in the repository folder and open <code>http://localhost:8080</code>. It talks to <code>localhost:5000</code> automatically.</p>
+            </article>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            <div class="footer-grid">
+                <div>
+                    <a class="brand" href="./"><svg class="brand-mark" style="color:var(--accent)"><use href="icons.svg#logo"/></svg>SentinelOps</a>
+                    <p style="margin-top:10px;max-width:26em">An incident response agent grounded in your own runbooks.</p>
+                </div>
+                <div><h4>Product</h4><ul><li><a href="app.html">Console</a></li><li><a href="./#how">How it works</a></li><li><a href="./#features">Features</a></li></ul></div>
+                <div><h4>Resources</h4><ul><li><a href="docs.html">Documentation</a></li><li><a href="docs.html#api">API reference</a></li><li><a href="security.html">Security and data</a></li></ul></div>
+                <div><h4>Project</h4><ul><li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus" rel="noopener">Source code</a></li><li><a href="https://github.com/AvishManiar21/SentinelOps-MemNexus/issues" rel="noopener">Report a problem</a></li></ul></div>
+            </div>
+            <p class="footer-note">© <span data-year></span> Avish Maniar. Released under the MIT License.</p>
+        </div>
+    </footer>
+</body>
+</html>
