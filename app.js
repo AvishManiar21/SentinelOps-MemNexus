@@ -102,12 +102,28 @@
         return out.join('').replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[+i]);
     }
 
+    function skeleton(rows) {
+        let html = '';
+        for (let i = 0; i < (rows || 4); i++) {
+            html += `<div class="skeleton-row" aria-hidden="true"><span class="sk sk-pill"></span><span class="sk-lines"><span class="sk" style="width:${55 + (i * 13) % 35}%"></span><span class="sk"></span></span><span class="sk"></span></div>`;
+        }
+        return `<div aria-busy="true" aria-label="Loading">${html}</div>`;
+    }
+
+    function busy(btn, on) {
+        btn.disabled = on;
+        btn.classList.toggle('is-busy', on);
+    }
+
     function toast(message, kind) {
         const el = document.createElement('div');
         el.className = `toast toast-${kind || 'ok'}`;
         el.innerHTML = icon(kind === 'error' ? 'alert' : 'check') + `<span>${esc(message)}</span>`;
         $('#toasts').appendChild(el);
-        setTimeout(() => el.remove(), kind === 'error' ? 7000 : 4000);
+        setTimeout(() => {
+            el.classList.add('leaving');
+            setTimeout(() => el.remove(), 260);
+        }, kind === 'error' ? 7000 : 4000);
     }
 
     function setMessage(el, text, kind) {
@@ -180,7 +196,7 @@
         const candidate = $('#access-input').value.trim();
         if (!candidate) return;
         const btn = $('#access-submit');
-        btn.disabled = true;
+        busy(btn, true);
         setMessage($('#access-message'), 'Checking...');
         try {
             const res = await fetch(`${API}/api/access/check`, { headers: { 'X-Access-Code': candidate } });
@@ -196,7 +212,7 @@
         } catch (err) {
             setMessage($('#access-message'), 'Could not reach the server. It may be waking up; try again in a minute.', 'error');
         } finally {
-            btn.disabled = false;
+            busy(btn, false);
         }
     });
 
@@ -278,12 +294,17 @@
     // ------------------------------------------------------------------ data
     const state = { incidents: [], github: false, users: [], sessions: [], runbooks: [], counts: null, incidentFilter: 'all', collection: 'sessions' };
 
-    function setStat(id, value) { $(id).textContent = value === null || value === undefined ? '–' : Number(value).toLocaleString(); }
+    function setStat(id, value) {
+        const el = $(id);
+        if (value === null || value === undefined) { el.textContent = '–'; return; }
+        if (window.SentinelMotion) window.SentinelMotion.countUp(el, value);
+        else el.textContent = Number(value).toLocaleString();
+    }
 
     // ------------------------------------------------------------------ incidents
     function incidentBadge(inc) {
         if (inc.status === 'resolved') return '<span class="badge badge-ok">Resolved</span>';
-        if (inc.status === 'diagnosing') return '<span class="badge badge-info">Diagnosing</span>';
+        if (inc.status === 'diagnosing') return '<span class="badge badge-info badge-live">Diagnosing</span>';
         const sev = String(inc.severity || 'open').toLowerCase();
         const cls = sev === 'critical' ? 'badge-bad' : sev === 'warning' || sev === 'high' ? 'badge-warn' : 'badge-accent';
         return `<span class="badge ${cls}">${esc(sev.charAt(0).toUpperCase() + sev.slice(1))}</span>`;
@@ -355,9 +376,18 @@
     }
 
     let incidentTimer = null;
+    let knownIncidents = null;   // incidents seen on the last load; new or changed ones get a short highlight
+
+    function filteredIncidents() {
+        return state.incidents.filter(i => state.incidentFilter === 'all'
+            || (state.incidentFilter === 'resolved' ? i.status === 'resolved' : i.status !== 'resolved'));
+    }
     async function loadIncidents() {
         clearTimeout(incidentTimer);
-        if (!state.incidents.length) $('#incident-list').innerHTML = '<div class="list-loading">Loading incidents...</div>';
+        if (knownIncidents === null) {
+            $('#incident-list').innerHTML = skeleton(3);
+            $('#overview-incidents').innerHTML = skeleton(3);
+        }
         try {
             const data = await api('/api/incidents');
             state.incidents = data.incidents || [];
@@ -365,6 +395,14 @@
             // Keep open rows open across refreshes
             const openIds = new Set($$('#incident-list details[open] .row-title').map(el => el.textContent));
             renderIncidents();
+            if (knownIncidents) {
+                const shown = filteredIncidents();
+                $$('#incident-list details').forEach((d, i) => {
+                    const inc = shown[i];
+                    if (inc && !knownIncidents.has(`${inc._id}:${inc.status}`)) d.classList.add('is-new');
+                });
+            }
+            knownIncidents = new Set(state.incidents.map(i => `${i._id}:${i.status}`));
             if (openIds.size) $$('#incident-list details').forEach(d => { d.open = openIds.has($('.row-title', d).textContent); });
             const busy = state.incidents.some(i => i.status === 'diagnosing');
             incidentTimer = setTimeout(loadIncidents, busy ? 4000 : 30000);
@@ -379,10 +417,14 @@
         state.incidentFilter = b.dataset.filter;
         renderIncidents();
     }));
-    $('#incidents-refresh').addEventListener('click', loadIncidents);
+    $('#incidents-refresh').addEventListener('click', async () => {
+        busy($('#incidents-refresh'), true);
+        await loadIncidents();
+        busy($('#incidents-refresh'), false);
+    });
 
     async function sendTestAlert(status, btn) {
-        btn.disabled = true;
+        busy(btn, true);
         try {
             const data = await api('/api/incidents/test', { json: { status } });
             const text = {
@@ -397,7 +439,7 @@
         } catch (err) {
             toast(err.message, 'error');
         } finally {
-            btn.disabled = false;
+            busy(btn, false);
         }
     }
     $$('[data-action="test-down"]').forEach(b => b.addEventListener('click', () => sendTestAlert('down', b)));
@@ -499,8 +541,8 @@
 
     async function loadCollections() {
         if (!state.runbooks.length) {
-            $('#runbook-list').innerHTML = '<div class="list-loading">Loading runbooks...</div>';
-            $('#db-list').innerHTML = '<div class="list-loading">Loading records...</div>';
+            $('#runbook-list').innerHTML = skeleton(6);
+            $('#db-list').innerHTML = skeleton(5);
         }
         try {
             const data = await api('/api/db/collections');
@@ -519,7 +561,11 @@
             $('#db-list').innerHTML = emptyState('Could not load records', err.message);
         }
     }
-    $('#db-refresh').addEventListener('click', loadCollections);
+    $('#db-refresh').addEventListener('click', async () => {
+        busy($('#db-refresh'), true);
+        await loadCollections();
+        busy($('#db-refresh'), false);
+    });
 
     // ------------------------------------------------------------------ add runbook
     $$('[data-action="add-runbook"]').forEach(b => b.addEventListener('click', () => {
@@ -537,7 +583,7 @@
         if (!title || !content) return;
         if (content.length < 40) { setMessage($('#runbook-message'), 'Add a bit more detail: at least a few sentences.', 'error'); return; }
         const btn = $('#runbook-submit');
-        btn.disabled = true;
+        busy(btn, true);
         setMessage($('#runbook-message'), 'Embedding and saving...');
         try {
             await api('/api/runbook/ingest', { json: { title, content } });
@@ -549,7 +595,7 @@
         } catch (err) {
             setMessage($('#runbook-message'), err.message, 'error');
         } finally {
-            btn.disabled = false;
+            busy(btn, false);
         }
     });
 
@@ -656,7 +702,7 @@
         const key = $('#keys-input').value.trim() || providerKeys[provider];
         if (!key) { setMessage($('#keys-message'), 'Paste a key first.', 'error'); return; }
         const btn = $('#keys-submit');
-        btn.disabled = true;
+        busy(btn, true);
         setMessage($('#keys-message'), `Checking the key with ${PROVIDER_NAMES[provider]}...`);
         try {
             const data = await api('/api/models', { json: { provider }, headers: { 'X-Provider-Key': key } });
@@ -675,7 +721,7 @@
         } catch (err) {
             setMessage($('#keys-message'), err.message, 'error');
         } finally {
-            btn.disabled = false;
+            busy(btn, false);
         }
     });
 
@@ -735,7 +781,7 @@
         el.className = 'msg msg-agent' + (opts.error ? ' msg-error' : '');
         const head = `<div class="msg-head"><span class="avatar">SO</span><span>${esc(opts.model ? modelName(opts.model) : 'SentinelOps')}</span></div>`;
         let body;
-        if (opts.pending) body = '<div class="typing" aria-label="Working"><span></span><span></span><span></span></div>';
+        if (opts.pending) body = '<div class="typing" role="status"><span class="dots"><span></span><span></span><span></span></span><span class="typing-label">Searching the runbooks</span></div>';
         else body = `<div class="md">${opts.error ? `<p>${esc(opts.text)}</p>` : md(opts.text)}</div>`;
         const sources = opts.sources && opts.sources.length
             ? `<div class="sources"><span class="sources-head">Runbooks used</span>${matchesHtml(opts.sources)}</div>` : '';
@@ -770,6 +816,12 @@
         chatInput.value = '';
         autosize();
         const pending = addAgentMessage({ pending: true, model: sel.model });
+        const steps = ['Searching the runbooks', 'Reading the closest matches', 'Writing the answer'];
+        let step = 0;
+        const stepTimer = setInterval(() => {
+            const label = $('.typing-label', pending);
+            if (label && step < steps.length - 1) label.textContent = steps[++step];
+        }, 2600);
         logActivity(`Question sent to ${modelName(sel.model)}`);
 
         const headers = {};
@@ -790,6 +842,7 @@
             if (err.data) logTraces(err.data.traces);
             logActivity(err.message, 'error');
         } finally {
+            clearInterval(stepTimer);
             sending = false;
             $('#chat-send').disabled = false;
             chatInput.focus();
@@ -872,6 +925,9 @@
     showProfile();
     buildModelOptions();
     resetActivity();
+    const healthPlaceholder = Array(4).fill('<li aria-hidden="true"><span class="dot"></span><span class="sk-lines"><span class="sk" style="width:40%"></span><span class="sk" style="width:65%"></span></span></li>').join('');
+    $('#overview-services').innerHTML = healthPlaceholder;
+    $('#service-list').innerHTML = healthPlaceholder;
     loadHealth();
     setInterval(loadHealth, 60000);
     if (accessCode) loadAll(); else needAccess('');

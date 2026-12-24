@@ -182,10 +182,11 @@ details[open] .chev { transform: rotate(90deg); }
 .msg-error .md { color: var(--bad); }
 .sources { margin-left: 30px; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; display: grid; gap: 6px; }
 .sources-head { font-size: 12px; color: var(--text-3); }
-.typing { display: inline-flex; gap: 4px; padding-left: 30px; }
-.typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite ease-in-out; }
-.typing span:nth-child(2) { animation-delay: .15s; }
-.typing span:nth-child(3) { animation-delay: .3s; }
+.typing { display: flex; padding-left: 30px; }
+.typing .dots { display: inline-flex; gap: 4px; }
+.typing .dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite ease-in-out; }
+.typing .dots span:nth-child(2) { animation-delay: .15s; }
+.typing .dots span:nth-child(3) { animation-delay: .3s; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
 .composer { border-top: 1px solid var(--border); padding: 12px; display: grid; gap: 8px; background: var(--surface); }
@@ -242,3 +243,62 @@ details[open] .chev { transform: rotate(90deg); }
     .row-meta { justify-items: start; text-align: left; }
     .status-popover, .bell-popover { position: fixed; top: 64px; left: 12px; right: 12px; width: auto; }
 }
+
+/* ------------------------------------------------------------------ motion
+   Start states sit under .motion-ok (set by site.js), so nothing stays hidden
+   for visitors who turned motion off. */
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(16px); } }
+@keyframes msg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes shimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.motion-ok .view:not([hidden]) { animation: view-in .32s var(--ease-out); }
+.motion-ok .popover:not([hidden]) { animation: pop-in .16s var(--ease-out); transform-origin: top right; }
+.motion-ok .toast { animation: toast-in .28s var(--ease-out); }
+.motion-ok .toast.leaving { animation: toast-out .25s ease forwards; }
+.motion-ok .msg { animation: msg-in .3s var(--ease-out); }
+.motion-ok details[open] > .row-body { animation: view-in .25s var(--ease-out); }
+.motion-ok .row.is-new, .motion-ok details.is-new > summary { animation: flash 2.4s ease-out; }
+
+.match-bar span { transform-origin: left; }
+.motion-ok .match-bar span { animation: grow .8s var(--ease-out) both; }
+.motion-ok .match:nth-child(2) .match-bar span { animation-delay: .08s; }
+.motion-ok .match:nth-child(3) .match-bar span { animation-delay: .16s; }
+
+.side-nav a, .side-link, .profile-chip, .quick, .suggestion, .stat, .search-item, .segmented button { transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s var(--ease-out); }
+.side-nav a .icon { transition: color .15s ease, transform .2s var(--ease-out); }
+.side-nav a:hover .icon { transform: translateX(1px); }
+.stat:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(15, 15, 20, .06); }
+.suggestion:hover { transform: translateY(-1px); }
+.quick:hover .icon { color: var(--accent); }
+.chev, .row-details > summary { transition: transform .2s var(--ease-out), background-color .15s ease; }
+
+/* status dots that are live */
+.status-pill .dot-ok, .badge-live::before { animation: pulse 2.4s ease-out infinite; color: var(--ok); }
+.badge-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge-info.badge-live::before { color: var(--info); animation-duration: 1.2s; }
+.bell-dot { animation: pulse 2s ease-out infinite; color: var(--bad); }
+
+/* skeleton loaders */
+.skeleton-row { display: grid; grid-template-columns: 64px 1fr 80px; gap: 14px; align-items: center; padding: 16px; }
+.skeleton-row + .skeleton-row { border-top: 1px solid var(--border); }
+.sk { height: 10px; border-radius: 4px; background: var(--surface-3); }
+.motion-ok .sk { background: linear-gradient(90deg, var(--surface-2) 0, var(--surface-3) 40%, var(--surface-2) 80%) 0 0 / 800px 100%; animation: shimmer 1.3s linear infinite; }
+.sk-pill { height: 20px; border-radius: 999px; }
+.sk-lines { display: grid; gap: 8px; }
+.sk-lines .sk:last-child { width: 60%; }
+
+/* busy buttons */
+.btn.is-busy { position: relative; color: transparent !important; pointer-events: none; }
+.btn.is-busy::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-color: var(--accent-text) var(--accent-text) transparent transparent; animation: spin .7s linear infinite; }
+.btn-secondary.is-busy::after, .btn-ghost.is-busy::after { border-color: var(--text-2) var(--text-2) transparent transparent; }
+
+/* chat composer focus and send */
+.composer { transition: box-shadow .2s ease; }
+.typing { align-items: center; gap: 10px; }
+.typing-label { font-size: 13px; color: var(--text-3); }

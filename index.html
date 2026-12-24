@@ -12,8 +12,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="site.css?v=4.0">
-    <script src="site.js?v=4.0"></script>
+    <link rel="stylesheet" href="site.css?v=4.1">
+    <script src="site.js?v=4.1"></script>
 </head>
 <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -43,20 +43,20 @@
         <section class="hero">
             <div class="container hero-grid">
                 <div>
-                    <span class="eyebrow">Incident response, grounded</span>
-                    <h1>Incident answers from your own runbooks.</h1>
-                    <p class="hero-lead">When a monitor goes down, SentinelOps finds the runbooks that match the alert, writes a diagnosis with the steps to take, and opens a GitHub issue. When the service comes back, it closes the issue.</p>
-                    <div class="hero-actions">
-                        <a class="btn btn-primary btn-lg" href="app.html">Open the console <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+                    <span class="eyebrow rise">Incident response, grounded</span>
+                    <h1 class="rise" style="--d:.08s">Incident answers from your own runbooks.</h1>
+                    <p class="hero-lead rise" style="--d:.16s">When a monitor goes down, SentinelOps finds the runbooks that match the alert, writes a diagnosis with the steps to take, and opens a GitHub issue. When the service comes back, it closes the issue.</p>
+                    <div class="hero-actions rise" style="--d:.24s">
+                        <a class="btn btn-primary btn-lg" href="app.html">Open the console <svg class="icon icon-nudge"><use href="icons.svg#arrow-right"/></svg></a>
                         <a class="btn btn-secondary btn-lg" href="docs.html">Read the docs</a>
                     </div>
-                    <p class="hero-note">The live demo needs an access code. You can also add your own Gemini, Claude or OpenAI key.</p>
+                    <p class="hero-note rise" style="--d:.3s">The live demo needs an access code. You can also add your own Gemini, Claude or OpenAI key.</p>
                 </div>
 
-                <figure class="card timeline" aria-label="Example incident timeline" style="margin:0">
+                <figure class="card timeline rise" style="--d:.2s;margin:0" aria-label="Example incident timeline" data-timeline>
                     <div class="timeline-head">
                         <span>checkout-api · incident timeline</span>
-                        <span class="badge">Example</span>
+                        <span style="display:inline-flex;gap:6px;align-items:center"><button class="replay" type="button" data-replay hidden><svg class="icon"><use href="icons.svg#refresh"/></svg>Replay</button><span class="badge">Example</span></span>
                     </div>
                     <ol>
                         <li>
@@ -70,9 +70,9 @@
                             <time>14:02</time>
                             <div>
                                 <div class="t-title">Runbooks matched</div>
-                                <div class="match-row"><span>Nginx Reverse Proxy Rate Limiting</span><span>86%</span></div>
-                                <div class="match-row"><span>Docker Container Restart Loop</span><span>81%</span></div>
-                                <div class="match-row"><span>Node.js Out of Memory Heap Leak</span><span>78%</span></div>
+                                <div class="match-row"><span>Nginx Reverse Proxy Rate Limiting</span><span>86%</span><span class="match-bar-line" style="--p:.86"></span></div>
+                                <div class="match-row"><span>Docker Container Restart Loop</span><span>81%</span><span class="match-bar-line" style="--p:.81"></span></div>
+                                <div class="match-row"><span>Node.js Out of Memory Heap Leak</span><span>78%</span><span class="match-bar-line" style="--p:.78"></span></div>
                             </div>
                         </li>
                         <li>
@@ -101,7 +101,7 @@
         </section>
 
         <div class="container">
-            <div class="card status-strip" data-live-status>
+            <div class="card status-strip rise" style="--d:.4s" data-live-status>
                 <span class="dot" data-status-dot></span>
                 <span><strong>Live demo:</strong> <span data-status-label>Checking...</span></span>
                 <span class="status-services" data-status-services></span>
@@ -110,12 +110,12 @@
 
         <section class="section" id="how">
             <div class="container">
-                <div class="section-head">
+                <div class="section-head" data-reveal>
                     <span class="eyebrow">How it works</span>
                     <h2>From alert to issue in about a minute</h2>
                     <p>Each step is logged, and every answer lists the runbooks it used with their match scores, so you can check the reasoning.</p>
                 </div>
-                <div class="steps">
+                <div class="steps" data-stagger>
                     <div class="step">
                         <span class="step-num">01</span>
                         <h3>An alert arrives</h3>
@@ -142,11 +142,11 @@
 
         <section class="section" id="features">
             <div class="container">
-                <div class="section-head">
+                <div class="section-head" data-reveal>
                     <span class="eyebrow">Features</span>
                     <h2>What is in the console</h2>
                 </div>
-                <div class="features">
+                <div class="features" data-stagger>
                     <article class="card feature">
                         <div class="feature-icon"><svg class="icon"><use href="icons.svg#activity"/></svg></div>
                         <h3>Live incidents</h3>
@@ -184,14 +184,14 @@
         <section class="section">
             <div class="container split">
                 <div>
-                    <div class="section-head" style="margin-bottom:20px">
+                    <div class="section-head" style="margin-bottom:20px" data-reveal>
                         <span class="eyebrow">Connect a monitor</span>
                         <h2>One webhook, any monitor</h2>
                         <p>Point UptimeRobot, or anything that can send JSON, at the alert endpoint. A "Down" alert opens an incident; an "Up" alert resolves it.</p>
                     </div>
-                    <a class="btn btn-secondary" href="docs.html#uptimerobot">Set up UptimeRobot <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+                    <a class="btn btn-secondary" href="docs.html#uptimerobot">Set up UptimeRobot <svg class="icon icon-nudge"><use href="icons.svg#arrow-right"/></svg></a>
                 </div>
-<pre class="code-block" aria-label="Example webhook request"><span class="subtle"># POST /api/webhook/alert?secret=…</span>
+<pre class="code-block" aria-label="Example webhook request" data-reveal style="--d:.1s"><span class="subtle"># POST /api/webhook/alert?secret=…</span>
 {
   "monitor": "checkout-api",
   "url": "https://shop.example.com/health",
@@ -208,13 +208,13 @@
 
         <section class="section">
             <div class="container split">
-                <div class="section-head" style="margin-bottom:0">
+                <div class="section-head" style="margin-bottom:0" data-reveal>
                     <span class="eyebrow">Security</span>
                     <h2>Built to be shown in public</h2>
                     <p>The live demo runs on a real database and real AI quota, so it is locked down by default.</p>
                     <div class="provider-row"><a class="btn btn-secondary" href="security.html">Security and data</a></div>
                 </div>
-                <ul class="check-list">
+                <ul class="check-list" data-stagger>
                     <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Read-only AI tools.</strong> The MCP server runs in read-only mode, and the app also blocks any pipeline stage that writes.</span></li>
                     <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Your key is not stored.</strong> A key you add is sent only with your own requests and never saved or logged on the server.</span></li>
                     <li><svg class="icon"><use href="icons.svg#check"/></svg><span><strong>Webhooks need a secret.</strong> Alerts without the shared secret are rejected before any AI runs.</span></li>
@@ -224,12 +224,12 @@
         </section>
 
         <div class="container">
-            <div class="card cta-band">
+            <div class="card cta-band" data-reveal>
                 <div>
                     <h2>See it with a real alert</h2>
                     <p>Open the console, send a test "Down" alert, and watch it get diagnosed.</p>
                 </div>
-                <a class="btn btn-primary btn-lg" href="app.html#incidents">Open the console <svg class="icon"><use href="icons.svg#arrow-right"/></svg></a>
+                <a class="btn btn-primary btn-lg" href="app.html#incidents">Open the console <svg class="icon icon-nudge"><use href="icons.svg#arrow-right"/></svg></a>
             </div>
         </div>
     </main>
