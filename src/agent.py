@@ -595,7 +595,7 @@ def search_knowledge_base(query: str) -> str:
                     "path": "embedding",              # Path of vector field
                     "queryVector": query_vector,
                     "numCandidates": 50,
-                    "limit": 3
+                    "limit": 6  # extra so duplicate runbooks can be skipped below
                 }
             },
             {
@@ -607,7 +607,17 @@ def search_knowledge_base(query: str) -> str:
                 }
             }
         ]
-        results = list(db.knowledge_vectors.aggregate(pipeline))
+        results = []
+        seen_titles = set()
+        for r in db.knowledge_vectors.aggregate(pipeline):
+            # The collection holds a few runbooks twice; show each title once
+            key = (r.get('title') or '').strip().lower()
+            if key in seen_titles:
+                continue
+            seen_titles.add(key)
+            results.append(r)
+            if len(results) == 3:
+                break
         if not results:
             logger.warning("RAG Vector search yielded no results in database.")
             return "No matching enterprise SRE runbooks were found in the database."
