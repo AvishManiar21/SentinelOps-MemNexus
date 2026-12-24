@@ -393,33 +393,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const notificationCount = document.getElementById('notification-count');
     const notificationBadge = document.getElementById('notification-badge');
 
-    // Sample notifications data
-    let notifications = [
-        {
-            id: 1,
-            type: 'critical',
-            title: 'CPU Usage Critical',
-            message: 'Server us-central1-a is experiencing 98.4% CPU usage. Immediate action required.',
-            time: '2 min ago',
-            read: false
-        },
-        {
-            id: 2,
-            type: 'warning',
-            title: 'Memory Warning',
-            message: 'Memory usage on production cluster reached 85%. Consider scaling up.',
-            time: '15 min ago',
-            read: false
-        },
-        {
-            id: 3,
-            type: 'info',
-            title: 'Backup Completed',
-            message: 'MongoDB Atlas backup completed successfully. 2.4 GB backed up to GCS.',
-            time: '1 hour ago',
-            read: false
-        }
-    ];
+    // Notifications come from real incidents (filled in by refreshIncidents)
+    let notifications = [];
+    const readNotificationIds = new Set(JSON.parse(localStorage.getItem('readNotifications') || '[]'));
+
+    function setNotificationsFromIncidents(items) {
+        notifications = items.slice(0, 8).map(inc => {
+            const resolved = inc.status === 'resolved';
+            const key = `${inc.id}:${inc.status}`;
+            return {
+                id: key,
+                type: resolved ? 'info' : (inc.severity === 'WARNING' ? 'warning' : 'critical'),
+                title: inc.title,
+                message: resolved ? `Resolved. ${inc.resolution || ''}`.trim() : (inc.details || ''),
+                time: timeAgo(resolved ? inc.resolved_at : inc.created_at),
+                read: readNotificationIds.has(key)
+            };
+        });
+        renderNotifications();
+    }
 
     function renderNotifications() {
         const unreadCount = notifications.filter(n => !n.read).length;
@@ -435,15 +427,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Render notification items
         if (notifications.length === 0) {
-            notificationPanelBody.innerHTML = '<div class="notification-empty">No notifications</div>';
+            notificationPanelBody.innerHTML = '<div class="notification-empty">No incidents yet</div>';
         } else {
             notificationPanelBody.innerHTML = notifications.map(notif => `
-                <div class="notification-item ${notif.read ? 'read' : ''}" data-id="${notif.id}">
+                <div class="notification-item ${notif.read ? 'read' : ''}" data-id="${escapeHtml(notif.id)}">
                     <div class="notification-item-header">
-                        <span class="notification-title">${notif.title}</span>
-                        <span class="notification-time">${notif.time}</span>
+                        <span class="notification-title">${escapeHtml(notif.title)}</span>
+                        <span class="notification-time">${escapeHtml(notif.time)}</span>
                     </div>
-                    <div class="notification-message">${notif.message}</div>
+                    <div class="notification-message">${escapeHtml(notif.message)}</div>
                     <span class="notification-type ${notif.type}">${notif.type}</span>
                 </div>
             `).join('');
@@ -451,10 +443,12 @@ document.addEventListener('DOMContentLoaded', () => {
             // Add click handlers to mark as read
             document.querySelectorAll('.notification-item').forEach(item => {
                 item.addEventListener('click', () => {
-                    const id = parseInt(item.dataset.id);
+                    const id = item.dataset.id;
                     const notification = notifications.find(n => n.id === id);
                     if (notification) {
                         notification.read = true;
+                        readNotificationIds.add(id);
+                        localStorage.setItem('readNotifications', JSON.stringify([...readNotificationIds].slice(-100)));
                         renderNotifications();
                     }
                 });
@@ -872,6 +866,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderIncidents(items, githubEnabled) {
+        setNotificationsFromIncidents(items);
         if (!incidentsList) return;
         if (!items.length) {
             incidentsList.innerHTML = '<p class="section-desc">No incidents yet. When a monitored app goes down, it shows up here.</p>';

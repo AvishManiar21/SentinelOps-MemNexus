@@ -98,7 +98,7 @@
                         <div class="notification-panel" id="notification-panel" style="display: none;">
                             <div class="notification-panel-header">
                                 <h3>Notifications</h3>
-                                <span style="font-size: 0.75rem; color: var(--text-tertiary);" id="notification-count">3 new</span>
+                                <span style="font-size: 0.75rem; color: var(--text-tertiary);" id="notification-count"></span>
                             </div>
                             <div class="notification-panel-body" id="notification-panel-body">
                                 <!-- Notifications will be populated here -->
@@ -118,7 +118,7 @@
                         <p class="hero-subtitle">Grounded SRE Answers from MongoDB Atlas Vector Search</p>
                         <p class="hero-description">
                             AI-powered incident diagnosis combining <span class="highlight">MongoDB Atlas Vector Search</span>,
-                            <span class="highlight">Gemini 4</span>, and <span class="highlight">MCP</span> for factually-grounded responses backed by your runbook library.
+                            <span class="highlight">Gemini 4</span>, and real <span class="highlight">UptimeRobot</span> alerts for factually-grounded responses backed by your runbook library.
                         </p>
                         <div class="hero-cta">
                             <button class="cta-primary" onclick="document.querySelector('[data-tab=diagnostic-chat]').click()">
@@ -160,9 +160,9 @@
 
                     <div class="feature-card">
                         <div class="feature-icon">⚡</div>
-                        <h3 class="feature-title">MCP Tool Orchestra</h3>
+                        <h3 class="feature-title">Alert → Diagnosis → GitHub Issue</h3>
                         <p class="feature-description">
-                            25 MongoDB MCP tools orchestrated by Gemini for database reads, writes, aggregations, and vector search operations.
+                            UptimeRobot alerts are diagnosed against the runbooks and tracked as GitHub issues that close themselves when the service recovers.
                         </p>
                     </div>
                 </div>
@@ -175,8 +175,8 @@
                     </div>
                     <div class="stat-divider"></div>
                     <div class="stat-item">
-                        <div class="stat-value">25</div>
-                        <div class="stat-label">MongoDB MCP Tools</div>
+                        <div class="stat-value">19</div>
+                        <div class="stat-label">SRE Runbooks</div>
                     </div>
                     <div class="stat-divider"></div>
                     <div class="stat-item">
@@ -204,7 +204,7 @@
                         </div>
                         <div class="tech-item">
                             <div class="tech-icon">🔌</div>
-                            <div class="tech-name">Model Context Protocol</div>
+                            <div class="tech-name">MongoDB MCP (optional, off in live demo)</div>
                         </div>
                         <div class="tech-item">
                             <div class="tech-icon">☁️</div>
@@ -460,7 +460,7 @@
     </div>
 
     <script src="config.js?v=3.0"></script>
-    <script src="app.js?v=3.0"></script>
+    <script src="app.js?v=3.1"></script>
 
     <!-- Access Code Gate -->
     <div id="access-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,20,.85);backdrop-filter:blur(6px);align-items:center;justify-content:center;">

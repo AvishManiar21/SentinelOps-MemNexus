@@ -1020,12 +1020,15 @@ def api_health():
                 health_status["services"]["mcp_server"]["status"] = "offline"
                 health_status["services"]["mcp_server"]["message"] = f"Status check failed: {str(e)[:50]}"
                 health_status["overall_status"] = "degraded"
+        elif not MCP_ENABLED:
+            health_status["services"]["mcp_server"]["status"] = "disabled"
+            health_status["services"]["mcp_server"]["message"] = "Optional; turned off with MCP_ENABLED=false"
         else:
             health_status["services"]["mcp_server"]["status"] = "offline"
             health_status["services"]["mcp_server"]["message"] = "MCP server not initialized"
 
-        # Determine overall status
-        statuses = [service["status"] for service in health_status["services"].values()]
+        # Determine overall status (an intentionally disabled service does not count)
+        statuses = [service["status"] for service in health_status["services"].values() if service["status"] != "disabled"]
         if all(s == "online" for s in statuses):
             health_status["overall_status"] = "online"
         elif all(s == "offline" for s in statuses):
