@@ -10,6 +10,7 @@ import os
 import sys
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from pymongo import MongoClient
 
 # Load configuration
@@ -18,6 +19,8 @@ load_dotenv()
 GCP_PROJECT = os.getenv("GCP_PROJECT_ID", "avish-memnexus-2026")
 GCP_LOCATION = os.getenv("GCP_LOCATION", "us-central1")
 MONGO_URI = os.getenv("MONGODB_URI")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-2")
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
 
 if not MONGO_URI:
     print("[ERROR] MONGODB_URI not found in your .env file! Please set it first.")
@@ -39,11 +42,15 @@ except Exception as e:
     sys.exit(1)
 
 try:
-    ai_client = genai.Client(
-        vertexai=True,
-        project=GCP_PROJECT,
-        location=GCP_LOCATION
-    )
+    _api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if _api_key:
+        ai_client = genai.Client(api_key=_api_key)
+    else:
+        ai_client = genai.Client(
+            vertexai=True,
+            project=GCP_PROJECT,
+            location=GCP_LOCATION
+        )
     print("[*] Successfully initialized Google Gen AI Embeddings API!")
 except Exception as e:
     print(f"[ERROR] Failed to initialize Gen AI SDK: {e}")
@@ -52,13 +59,14 @@ except Exception as e:
 def ingest_document(title: str, content: str):
     """Embeds the text document and inserts it into the MongoDB Vector search collection."""
     print(f"\n[*] Processing document: '{title}'...")
-    print("  -> Generating 768-dimension semantic vector via Google text-embedding-004...")
+    print("  -> Generating 768-dimension semantic vector via the configured Gemini embedding model...")
     
     try:
         # Generate semantic vector using standard Gen AI embeddings
         res = ai_client.models.embed_content(
-            model="text-embedding-004",
-            contents=content
+            model=EMBEDDING_MODEL,
+            contents=content,
+            config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM)
         )
         vector = res.embeddings[0].values
         

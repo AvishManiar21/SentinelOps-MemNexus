@@ -23,11 +23,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy backend application code
 COPY src/agent.py agent.py
 COPY src/index_docs.py index_docs.py
+COPY scripts/reindex_embeddings.py reindex_embeddings.py
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
 
-# Expose port (Cloud Run will set PORT env var)
+# Expose port (Cloud Run and Render both set the PORT env var)
 EXPOSE 8080
 
 # Run the Flask application

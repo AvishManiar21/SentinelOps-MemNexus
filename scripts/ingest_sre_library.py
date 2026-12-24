@@ -7,6 +7,7 @@ import os
 import sys
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from pymongo import MongoClient
 
 # Load existing environment config
@@ -15,6 +16,8 @@ load_dotenv()
 GCP_PROJECT = os.getenv("GCP_PROJECT_ID", "avish-memnexus-2026")
 GCP_LOCATION = os.getenv("GCP_LOCATION", "us-central1")
 MONGO_URI = os.getenv("MONGODB_URI")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-2")
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))
 
 if not MONGO_URI:
     print("[ERROR] MONGODB_URI not found in your environment! Please check your .env file.")
@@ -36,24 +39,29 @@ except Exception as e:
 
 # Connect to Google Gen AI Vertex AI
 try:
-    ai_client = genai.Client(
-        vertexai=True,
-        project=GCP_PROJECT,
-        location=GCP_LOCATION
-    )
+    _api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if _api_key:
+        ai_client = genai.Client(api_key=_api_key)
+    else:
+        ai_client = genai.Client(
+            vertexai=True,
+            project=GCP_PROJECT,
+            location=GCP_LOCATION
+        )
     print("[*] Successfully initialized Google Vertex AI Embeddings SDK!")
 except Exception as e:
     print(f"[ERROR] Failed to initialize Gen AI SDK: {e}")
     sys.exit(1)
 
 def ingest_manual(title: str, content: str):
-    """Generates a dense vector via text-embedding-004 and inserts the runbook into MongoDB Atlas."""
+    """Generates a dense vector via the configured Gemini embedding model and inserts the runbook into MongoDB Atlas."""
     print(f"\n[*] Vectorizing: '{title}'...")
     try:
         # Generate 768-dimension semantic vector
         res = ai_client.models.embed_content(
-            model="text-embedding-004",
-            contents=content
+            model=EMBEDDING_MODEL,
+            contents=content,
+            config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM)
         )
         vector = res.embeddings[0].values
         

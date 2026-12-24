@@ -396,20 +396,60 @@ if db is not None and MONGO_URI:
 # ==============================================================================
 GCP_PROJECT = os.getenv("GCP_PROJECT_ID", "avish-memnexus-2026")
 GCP_LOCATION = os.getenv("GCP_LOCATION", "us-central1")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# Model names are configurable because Google retires model versions.
+# gemini-2.5-flash/pro and text-embedding-004 are shut down (see the Gemini API deprecations page).
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-4-carbon")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-2")
+EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))  # must match the Atlas vector_index
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+
+# The UI still sends these names; map them to the configured models.
+MODEL_ALIASES = {
+    "gemini-2.5-flash": GEMINI_MODEL,
+    "gemini-2.0-flash-exp": GEMINI_MODEL,
+    "flash": GEMINI_MODEL,
+    "gemini-2.5-pro": GEMINI_PRO_MODEL,
+    "pro": GEMINI_PRO_MODEL,
+}
+
+def resolve_model(name=None):
+    """Maps a UI model name to a currently available Gemini model."""
+    if not name:
+        return GEMINI_MODEL
+    if name in MODEL_ALIASES:
+        return MODEL_ALIASES[name]
+    if name in (GEMINI_MODEL, GEMINI_PRO_MODEL):
+        return name
+    logger.warning(f"Unknown model '{name}' requested. Falling back to {GEMINI_MODEL}")
+    return GEMINI_MODEL
 
 try:
-    # Initialize the modern unified Gen AI client with Vertex AI parameters
-    ai_client = genai.Client(
-        http_options=HttpOptions(api_version="v1"),
-        vertexai=True,
-        project=GCP_PROJECT,
-        location=GCP_LOCATION
-    )
-    logger.info(f"Phase 1: Initialized Google Gen AI Client on project: {GCP_PROJECT} (Location: {GCP_LOCATION})")
+    if GEMINI_API_KEY:
+        # API key mode: works on any host (Render, local), no Google Cloud project needed
+        ai_client = genai.Client(api_key=GEMINI_API_KEY)
+        logger.info("Phase 1: Initialized Google Gen AI Client with a Gemini API key")
+    else:
+        # Vertex AI mode: used on Cloud Run with a service account
+        ai_client = genai.Client(
+            http_options=HttpOptions(api_version="v1"),
+            vertexai=True,
+            project=GCP_PROJECT,
+            location=GCP_LOCATION
+        )
+        logger.info(f"Phase 1: Initialized Google Gen AI Client on project: {GCP_PROJECT} (Location: {GCP_LOCATION})")
 except Exception as e:
-    logger.error(f"Gen AI Client initialization failed: {e}. Ensure 'gcloud auth application-default login' is run.")
+    logger.error(f"Gen AI Client initialization failed: {e}. Set GEMINI_API_KEY, or run 'gcloud auth application-default login' for Vertex AI.")
     sys.exit(1)
+
+def embed_text(text: str):
+    """Returns an EMBEDDING_DIM-length vector for text using the configured embedding model."""
+    res = ai_client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=text,
+        config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM)
+    )
+    return res.embeddings[0].values
 
 # ==============================================================================
 # GOOGLE CLOUD LOGGING: ENTERPRISE AUDIT TRAILS
@@ -417,6 +457,8 @@ except Exception as e:
 cloud_logger = None
 
 try:
+    if GEMINI_API_KEY and not os.getenv("K_SERVICE"):
+        raise RuntimeError("not running on Google Cloud")
     logging_client = cloud_logging.Client(project=GCP_PROJECT)
     cloud_logger = logging_client.logger("sentinelops-agent")
     logger.info(f"Google Cloud Logging initialized for project: {GCP_PROJECT}")
@@ -452,6 +494,8 @@ GCS_BUCKET_NAME = os.getenv("GCS_BUCKET_NAME", f"{GCP_PROJECT}-runbooks")
 gcs_client = None
 
 try:
+    if GEMINI_API_KEY and not os.getenv("K_SERVICE"):
+        raise RuntimeError("not running on Google Cloud")
     gcs_client = storage.Client(project=GCP_PROJECT)
     logger.info(f"Google Cloud Storage client initialized for project: {GCP_PROJECT}")
 except Exception as e:
@@ -509,11 +553,7 @@ def search_knowledge_base(query: str) -> str:
 
     try:
         # Vector generation using standard Gen AI embeddings client
-        emb_res = ai_client.models.embed_content(
-            model="text-embedding-004",
-            contents=query
-        )
-        query_vector = emb_res.embeddings[0].values
+        query_vector = embed_text(query)
         
         # Perform MongoDB Atlas Vector Search aggregation stage
         pipeline = [
@@ -666,7 +706,7 @@ Create a 100-150 character summary of their ROLE and EXPERTISE AREAS (not specif
 
         # Use Gemini Flash for quick summarization
         response = ai_client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=GEMINI_MODEL,
             contents=prompt
         )
         summary = response.text.strip().strip('"').strip("'")
@@ -839,17 +879,9 @@ def get_user_chat(user_id, model=None):
 
     Args:
         user_id: User identifier
-        model: Gemini model to use (gemini-2.5-flash or gemini-2.5-pro). If None, uses default.
+        model: UI model name ("gemini-2.5-flash" or "gemini-2.5-pro"), mapped by resolve_model().
     """
-    # Use default model if not specified
-    if model is None:
-        model = GEMINI_MODEL
-
-    # Validate model
-    valid_models = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash-exp"]
-    if model not in valid_models:
-        logger.warning(f"Invalid model '{model}' requested. Falling back to {GEMINI_MODEL}")
-        model = GEMINI_MODEL
+    model = resolve_model(model)
 
     # Create unique cache key for user + model combination
     cache_key = f"{user_id}:{model}"
@@ -979,7 +1011,7 @@ def api_chat():
         data = request.get_json() or {}
         message = data.get("message")
         user_id = data.get("user_id", "AvishManiar21")
-        model = data.get("model", GEMINI_MODEL)  # Support model selection
+        model = resolve_model(data.get("model"))  # Support model selection
 
         if not message:
             return jsonify({"error": "Message is required."}), 400
@@ -1032,7 +1064,7 @@ def api_diagnose():
         incident_id = data.get("incident_id", "spike")
         description = data.get("description", "Server Latency Spike — us-central1 CPU Usage 98.4%")
         user_id = data.get("user_id", "AvishManiar21")
-        model = data.get("model", GEMINI_MODEL)  # Support model selection for diagnostics
+        model = resolve_model(data.get("model"))  # Support model selection for diagnostics
 
         logger.info(f"API Request: POST /api/diagnose for incident '{incident_id}' using {model}")
         
@@ -1245,13 +1277,9 @@ def api_runbook_ingest():
         logger.info("Backing up runbook to Google Cloud Storage...")
         gcs_url = upload_to_gcs(title, content)
 
-        # Step 2: Embed runbook text using text-embedding-004
-        logger.info("Generating 768-dimension semantic vector via Google text-embedding-004...")
-        emb_res = ai_client.models.embed_content(
-            model="text-embedding-004",
-            contents=content
-        )
-        vector = emb_res.embeddings[0].values
+        # Step 2: Embed runbook text
+        logger.info(f"Generating {EMBEDDING_DIM}-dimension semantic vector via {EMBEDDING_MODEL}...")
+        vector = embed_text(content)
 
         # Step 3: Insert document chunk with GCS reference
         payload = {
@@ -1356,11 +1384,7 @@ def api_ingest_sre_library():
 
             try:
                 # Generate embedding
-                emb_res = ai_client.models.embed_content(
-                    model="text-embedding-004",
-                    contents=doc['content']
-                )
-                vector = emb_res.embeddings[0].values
+                vector = embed_text(doc['content'])
 
                 # Create payload
                 payload = {
