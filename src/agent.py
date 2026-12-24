@@ -378,7 +378,10 @@ class MongoDBMCPClient:
 
 # Initialize MongoDB MCP Client (with timeout for Cloud Run)
 mcp_client = None
-if db is not None and MONGO_URI:
+MCP_ENABLED = os.getenv("MCP_ENABLED", "true").lower() not in ("0", "false", "no")
+if not MCP_ENABLED:
+    logger.info("[MCP] Disabled by MCP_ENABLED=false")
+elif db is not None and MONGO_URI:
     try:
         logger.info("[MCP] Attempting MCP server initialization with 30s timeout")
         mcp_client = MongoDBMCPClient(MONGO_URI)
