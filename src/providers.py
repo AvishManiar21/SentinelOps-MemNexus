@@ -70,7 +70,8 @@ def _translate_error(provider, err, key):
     if status == 404:
         return ProviderError(f"This {name} key cannot use that model.", 404)
     if status == 429:
-        return ProviderError(f"Your {name} key is rate limited or out of credit. {detail}", 429)
+        first = re.split(r"(?<=[.!])\s", detail, maxsplit=1)[0][:160]  # the rest is links and metric names
+        return ProviderError(f"Your {name} key is rate limited or out of credit ({first})", 429)
     if status == 400:
         return ProviderError(f"{name} refused the request: {detail}", 400)
     if status and status >= 500:

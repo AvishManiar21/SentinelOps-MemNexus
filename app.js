@@ -922,7 +922,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const selected = splitModel(modelSelector ? modelSelector.value : DEFAULT_MODEL);
         const selectedModel = selected.model;
         if (selected.provider !== 'server' && !providerKeys[selected.provider]) {
-            appendChatMessage('agent', `⚠️ <strong>No ${PROVIDER_NAMES[selected.provider]} key saved.</strong> Add it with "Use your own API key".`);
+            appendChatMessage('agent', `⚠️ <strong>No ${PROVIDER_NAMES[selected.provider]} key saved.</strong> Add it with "Own API key".`);
             return;
         }
         const currentUserId = userIdInput ? userIdInput.value.trim() || 'AvishManiar21' : 'AvishManiar21';

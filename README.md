@@ -115,7 +115,7 @@ Every chat query flows through MongoDB Atlas Vector Search before the model answ
 
 ## 🔑 Use Your Own API Key
 
-The demo models run on a shared free Gemini key with a daily limit. To chat with any model you have access to, click **Use your own API key** under the model menu and add a key for:
+The demo models run on a shared free Gemini key with a daily limit. To chat with any model you have access to, click **Own API key** under the model menu and add a key for:
 
 | Provider | Where to get a key |
 |---|---|
