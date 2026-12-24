@@ -653,8 +653,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateModelDescription(model) {
         if (!modelDescription) return;
 
-        if (model === 'gemini-4-helium') {
-            modelDescription.textContent = 'Deeper reasoning, slower';
+        if (model === 'gemini-3.5-flash') {
+            modelDescription.textContent = 'Alternative model';
         } else {
             modelDescription.textContent = 'Fast responses';
         }
