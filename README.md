@@ -414,14 +414,24 @@ MongoDB Connection Fault • Node.js OOM Heap Leak • Nginx Rate Limiting & DDo
 
 **Search**: Type "redis cache" → Finds Redis runbook instantly
 
-**Webhook**: Send observability alerts via `/api/webhook/alert` (requires `X-Webhook-Secret` header if `WEBHOOK_SECRET` env var is set)
+**Incidents (UptimeRobot)**: an UptimeRobot monitor sends a webhook to `/api/webhook/alert?secret=<WEBHOOK_SECRET>` when a site goes down. SentinelOps saves the incident in MongoDB, diagnoses it in the background against the runbooks, and opens a GitHub issue with the diagnosis and matched runbooks. When the monitor is back up, the issue gets a comment and is closed.
+
+UptimeRobot alert contact (Webhook), "POST value (JSON)":
+
+```json
+{"monitor": "*monitorFriendlyName*", "url": "*monitorURL*", "alert_type": "*alertTypeFriendlyName*", "details": "*alertDetails*", "duration": "*alertDuration*", "source": "uptimerobot"}
+```
+
+Any other tool can post the same shape:
 
 ```bash
-curl -X POST https://sentinelops-api-782741881130.us-central1.run.app/api/webhook/alert \
+curl -X POST "https://sentinelops-api-xrjl.onrender.com/api/webhook/alert" \
   -H "Content-Type: application/json" \
   -H "X-Webhook-Secret: your-webhook-secret" \
-  -d '{"alert_name": "CPU Critical", "severity": "CRITICAL", "source": "Dynatrace"}'
+  -d '{"monitor": "Checkout API", "alert_type": "Down", "details": "HTTP 502"}'
 ```
+
+**Access**: the live demo needs an access code (`ACCESS_CODE`); AI calls are rate limited per visitor and capped per day.
 
 ---
 

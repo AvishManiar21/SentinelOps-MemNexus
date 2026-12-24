@@ -855,6 +855,37 @@ safety_settings = [
 app = Flask(__name__)
 CORS(app)
 
+# Access code, webhook secret and rate limits for every /api/* route
+import guard
+guard.install(app, logger)
+
+
+def diagnose_alert(alert):
+    """Diagnoses a monitoring alert against the runbooks. Returns (text, sources)."""
+    thread_local.grounding_sources = []
+    prompt = (
+        f"You are SentinelOps, an AI SRE agent. A monitoring alert fired:\n"
+        f"Monitor: {alert['monitor']}\nURL: {alert['url'] or 'n/a'}\n"
+        f"Severity: {alert['severity']}\nDetails: {alert['details']}\n\n"
+        f"Search the knowledge base for relevant runbooks first. Then give a short diagnosis: "
+        f"the likely causes, what to check first, and the fix steps, citing the runbooks you used. "
+        f"Do not claim you have already run commands or changed anything."
+    )
+    response = ai_client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            tools=[search_knowledge_base],
+            safety_settings=safety_settings,
+            thinking_config=None if THINKING_LEVEL == "default" else types.ThinkingConfig(thinking_level=THINKING_LEVEL),
+        ),
+    )
+    return response.text or "", list(getattr(thread_local, "grounding_sources", []))
+
+
+from incidents import IncidentService
+incident_service = IncidentService(db, diagnose_alert, logger)
+
 def get_captured_traces():
     """Extracts captured log lines from memory to stream dynamically to UI."""
     global log_capture_string
@@ -1151,101 +1182,49 @@ def api_diagnose():
 
 @app.route('/api/webhook/alert', methods=['POST'])
 def api_webhook_alert():
-    """Webhook endpoint for receiving observability alerts (requires authentication).
+    """Receives a monitoring alert (UptimeRobot or any JSON webhook).
 
-    Accepts JSON payloads from monitoring systems (Dynatrace, Datadog, etc.)
-    and triggers autonomous incident diagnosis.
-
-    Authentication: Requires X-Webhook-Secret header matching WEBHOOK_SECRET env var.
+    The webhook secret is checked in guard.py (X-Webhook-Secret header or ?secret=).
+    The alert is saved and diagnosed in the background, so this answers right away.
     """
     try:
-        # Authentication check to prevent abuse and quota drain
-        webhook_secret = os.getenv("WEBHOOK_SECRET")
-        if webhook_secret:
-            provided_secret = request.headers.get("X-Webhook-Secret")
-            if not provided_secret or provided_secret != webhook_secret:
-                logger.warning(f"Webhook authentication failed from {request.remote_addr}")
-                return jsonify({
-                    "status": "error",
-                    "error": "Unauthorized: Invalid or missing X-Webhook-Secret header"
-                }), 401
-
-        data = request.get_json() or {}
-
-        # Extract alert details (supports various monitoring tool formats)
-        alert_name = data.get("alert_name") or data.get("title") or data.get("name") or "Unknown Alert"
-        severity = data.get("severity") or data.get("priority") or "WARNING"
-        description = data.get("description") or data.get("message") or data.get("details") or "No description provided"
-        source = data.get("source") or data.get("origin") or "webhook"
-        timestamp = data.get("timestamp") or data.get("time") or None
-
-        logger.info(f"Webhook Alert Received: {alert_name} from {source}")
-
-        # Log webhook to Cloud Logging
-        log_to_cloud(
-            event_type="webhook_alert_received",
-            message=f"Alert webhook received: {alert_name}",
-            severity=severity,
-            alert_name=alert_name,
-            source=source,
-            description=description,
-            timestamp=timestamp,
-            raw_payload=data
-        )
-
-        # Trigger autonomous diagnosis
-        logger.info("Triggering autonomous incident diagnosis...")
-        get_captured_traces()
-
-        system_prompt = (
-            f"You are SentinelOps AI SRE Agent. An observability alert has been triggered:\n"
-            f"Alert: {alert_name}\n"
-            f"Severity: {severity}\n"
-            f"Description: {description}\n\n"
-            f"Search the knowledge base for relevant runbooks and provide a diagnosis."
-        )
-
-        response = ai_client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=f"Alert: {alert_name}. {description}. Diagnose this issue.",
-            config=types.GenerateContentConfig(
-                tools=[search_knowledge_base],
-                safety_settings=safety_settings,
-                system_instruction=system_prompt
-            )
-        )
-
-        diagnosis = response.text
-        traces = get_captured_traces()
-
-        # Log diagnosis result
-        log_to_cloud(
-            event_type="webhook_diagnosis_completed",
-            message=f"Completed diagnosis for alert: {alert_name}",
-            severity="INFO",
-            alert_name=alert_name,
-            diagnosis_length=len(diagnosis)
-        )
-
-        return jsonify({
-            "status": "processed",
-            "alert_name": alert_name,
-            "diagnosis": diagnosis,
-            "traces": traces
-        })
-
+        data = request.get_json(silent=True) or request.form.to_dict() or {}
+        incident_id, action = incident_service.receive(data)
+        logger.info(f"Webhook alert handled: {action} ({incident_id})")
+        return jsonify({"status": "accepted", "action": action, "incident_id": incident_id}), 202
     except Exception as e:
         logger.error(f"Webhook processing error: {e}")
-        log_to_cloud(
-            event_type="webhook_error",
-            message=f"Webhook processing failed: {str(e)}",
-            severity="ERROR",
-            error=str(e)
-        )
-        return jsonify({
-            "status": "error",
-            "error": str(e)
-        }), 500
+        return jsonify({"status": "error", "error": str(e)}), 500
+
+
+@app.route('/api/incidents', methods=['GET'])
+def api_incidents():
+    """Recent incidents, newest first."""
+    try:
+        return jsonify({"incidents": incident_service.recent(),
+                        "github_issues": incident_service.github_enabled})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route('/api/incidents/test', methods=['POST'])
+def api_incidents_test():
+    """Sends a test alert through the real pipeline from the dashboard (no webhook secret in the browser)."""
+    status = (request.get_json(silent=True) or {}).get("status", "down")
+    payload = {
+        "monitor": "SentinelOps dashboard test",
+        "url": "https://sentinelops-api-xrjl.onrender.com/api/health",
+        "alert_type": "Up" if status == "up" else "Down",
+        "details": "Test alert sent from the SentinelOps dashboard" if status != "up"
+                   else "Test monitor recovered",
+        "source": "dashboard-test",
+    }
+    try:
+        incident_id, action = incident_service.receive(payload)
+        return jsonify({"status": "accepted", "action": action, "incident_id": incident_id}), 202
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)}), 500
+
 
 @app.route('/api/db/collections', methods=['GET'])
 def api_db_collections():

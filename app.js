@@ -10,6 +10,62 @@ document.addEventListener('DOMContentLoaded', () => {
         : 'https://sentinelops-api-xrjl.onrender.com';
 
     // ---------------------------------------------------------
+    // Access code: every API call sends X-Access-Code
+    // ---------------------------------------------------------
+    const accessGate = document.getElementById('access-gate');
+    const accessForm = document.getElementById('access-form');
+    const accessInput = document.getElementById('access-input');
+    const accessError = document.getElementById('access-error');
+    let accessCode = localStorage.getItem('accessCode') || '';
+
+    function showAccessGate(message) {
+        if (!accessGate) return;
+        accessGate.style.display = 'flex';
+        if (accessError) accessError.textContent = message || '';
+        if (accessInput) accessInput.focus();
+    }
+
+    async function apiFetch(url, options = {}) {
+        const headers = Object.assign({}, options.headers || {}, { 'X-Access-Code': accessCode });
+        const res = await fetch(url, Object.assign({}, options, { headers }));
+        if (res.status === 401 && url.indexOf('/api/webhook/') === -1) {
+            showAccessGate(accessCode ? 'That access code did not work.' : '');
+        } else if (res.status === 429) {
+            const body = await res.clone().json().catch(() => ({}));
+            if (typeof logTerminalLine === 'function') logTerminalLine(body.error || 'Rate limited', 'error');
+        }
+        return res;
+    }
+
+    if (accessForm) {
+        accessForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const candidate = (accessInput.value || '').trim();
+            if (!candidate) return;
+            try {
+                const res = await fetch(`${API_BASE}/api/access/check`, { headers: { 'X-Access-Code': candidate } });
+                if (res.ok) {
+                    accessCode = candidate;
+                    localStorage.setItem('accessCode', candidate);
+                    accessGate.style.display = 'none';
+                    accessInput.value = '';
+                    if (typeof fetchDatabaseCollections === 'function') fetchDatabaseCollections();
+                    if (typeof refreshIncidents === 'function') refreshIncidents();
+                } else {
+                    accessError.textContent = 'That access code did not work.';
+                }
+            } catch (err) {
+                accessError.textContent = 'Could not reach the server. It may be waking up; try again in a minute.';
+            }
+        });
+    }
+    if (!accessCode) showAccessGate();
+
+    function escapeHtml(text) {
+        return String(text == null ? '' : text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // ---------------------------------------------------------
     // 0. Sidebar Toggle (Hamburger Menu)
     // ---------------------------------------------------------
     const sidebarToggle = document.getElementById('sidebar-toggle');
@@ -76,7 +132,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             // Fetch database collections
-            const res = await fetch(`${API_BASE}/api/db/collections`);
+            const res = await apiFetch(`${API_BASE}/api/db/collections`);
             if (res.ok) {
                 const data = await res.json();
 
@@ -552,7 +608,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function fetchDatabaseCollections() {
         try {
-            const res = await fetch(`${API_BASE}/api/db/collections`);
+            const res = await apiFetch(`${API_BASE}/api/db/collections`);
             if (!res.ok) throw new Error('Database API endpoint error');
             const data = await res.json();
 
@@ -758,7 +814,7 @@ document.addEventListener('DOMContentLoaded', () => {
         logTerminalLine(`Received SRE request: "${query}" [User: ${currentUserId}, Model: ${selectedModel}]`, 'sys');
 
         try {
-            const res = await fetch(`${API_BASE}/api/chat`, {
+            const res = await apiFetch(`${API_BASE}/api/chat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -796,84 +852,81 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ---------------------------------------------------------
-    // 5. Dynatrace Autonomous Incident Diagnostics Simulator
+    // 5. Live incidents (UptimeRobot -> diagnosis -> GitHub issue)
     // ---------------------------------------------------------
-    const diagnoseSpikeBtn = document.getElementById('diagnose-spike-btn');
-    const approveMrBtn = document.getElementById('approve-mr-btn');
-    const hotfixCodeView = document.getElementById('hotfix-code-view');
+    const incidentsList = document.getElementById('incidents-list');
+    const issuesList = document.getElementById('issues-list');
 
-    diagnoseSpikeBtn.addEventListener('click', async () => {
-        // 1. Shift to diagnostic chat view to visualize console traces
-        switchTab('diagnostic-chat');
+    function timeAgo(iso) {
+        if (!iso) return '';
+        const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+        if (s < 60) return 'just now';
+        if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+        if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+        return `${Math.floor(s / 86400)} days ago`;
+    }
 
-        // Clear log terminals
-        clearTerminal();
-        logTerminalLine('[sys] Observability webhook trigger intercepted!', 'sys');
-        logTerminalLine('[sys] Target: Server Latency Spike — us-central1 CPU Usage 98.4%', 'info');
+    function renderIncidents(items, githubEnabled) {
+        if (!incidentsList) return;
+        if (!items.length) {
+            incidentsList.innerHTML = '<p class="section-desc">No incidents yet. When a monitored app goes down, it shows up here.</p>';
+        } else {
+            incidentsList.innerHTML = items.map(inc => {
+                const resolved = inc.status === 'resolved';
+                const badge = resolved ? 'RESOLVED' : (inc.status === 'diagnosing' ? 'DIAGNOSING' : inc.severity);
+                const when = resolved ? `Resolved ${timeAgo(inc.resolved_at)}` : `Opened ${timeAgo(inc.created_at)}`;
+                const sources = (inc.grounding_sources || []).map(s => `${escapeHtml(s.title)} (${Math.round(s.score * 100)}%)`).join(' · ');
+                const issue = inc.issue_url ? ` · <a href="${escapeHtml(inc.issue_url)}" target="_blank" rel="noopener">Issue #${inc.issue_number}</a>` : '';
+                const diagnosis = inc.diagnosis
+                    ? `<details><summary>Diagnosis</summary><div style="white-space:pre-wrap;margin-top:6px;">${escapeHtml(inc.diagnosis)}</div></details>`
+                    : (inc.status === 'diagnosing' ? '<p>Agent is diagnosing...</p>' : '');
+                return `<div class="incident-item ${resolved ? 'resolved' : 'high-alert'}">
+                    <div class="incident-badge">${escapeHtml(badge)}</div>
+                    <div class="incident-info">
+                        <h3>${escapeHtml(inc.title)}</h3>
+                        <p>${escapeHtml(inc.details)}</p>
+                        ${sources ? `<p><strong>Runbooks:</strong> ${sources}</p>` : ''}
+                        ${diagnosis}
+                        <span class="timestamp-label">${when} · ${escapeHtml(inc.source)}${issue}</span>
+                    </div>
+                    ${resolved ? '<span class="check-mark">✓</span>' : ''}
+                </div>`;
+            }).join('');
+        }
+        if (issuesList) {
+            const withIssues = items.filter(i => i.issue_url);
+            if (!githubEnabled) {
+                issuesList.innerHTML = '<p class="section-desc">GitHub issue creation is not configured on the server.</p>';
+            } else if (!withIssues.length) {
+                issuesList.innerHTML = '<p class="section-desc">No issues opened yet.</p>';
+            } else {
+                issuesList.innerHTML = withIssues.slice(0, 8).map(i => `<div class="incident-item ${i.status === 'resolved' ? 'resolved' : 'high-alert'}">
+                    <div class="incident-badge">${i.status === 'resolved' ? 'CLOSED' : 'OPEN'}</div>
+                    <div class="incident-info"><h3><a href="${escapeHtml(i.issue_url)}" target="_blank" rel="noopener">#${i.issue_number} ${escapeHtml(i.title)}</a></h3>
+                    <span class="timestamp-label">${timeAgo(i.created_at)}</span></div></div>`).join('');
+            }
+        }
+    }
 
-        appendChatMessage('user', '🔍 <em>[Observability Alert Webhook]</em> Diagnose critical incident: us-central1 latency spike + CPU 98.4%');
-
-        const thinkingBubble = document.createElement('div');
-        thinkingBubble.className = 'message agent thinking';
-        thinkingBubble.innerHTML = `<div class="message-bubble"><span class="loading-dots">SentinelOps is compiling diagnostic report & hotfix diff...</span></div>`;
-        chatMessages.appendChild(thinkingBubble);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-
+    let incidentPoll = null;
+    async function refreshIncidents() {
+        if (!incidentsList || !accessCode) return;
         try {
-            const currentUserId = userIdInput ? userIdInput.value.trim() || 'AvishManiar21' : 'AvishManiar21';
-            const res = await fetch(`${API_BASE}/api/diagnose`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    incident_id: 'spike',
-                    description: 'Server Latency Spike — us-central1 CPU Usage 98.4%',
-                    user_id: currentUserId
-                })
-            });
-
-            chatMessages.removeChild(thinkingBubble);
-
-            if (!res.ok) throw new Error('API server returned error during diagnosis');
+            const res = await apiFetch(`${API_BASE}/api/incidents`);
+            if (!res.ok) return;
             const data = await res.json();
-
-            // Render diagnostic text
-            appendChatMessage('agent', `🛡️ <strong>Incident Diagnostics Report</strong>:<br>${data.diagnosis.replace(/\n/g, '<br>')}`);
-
-            // Stream traces
-            streamTraces(data.traces);
-
-            // Display generated Git diff patch
-            hotfixCodeView.textContent = data.git_diff;
-            
-            // Enable MR Approve button
-            approveMrBtn.removeAttribute('disabled');
-            logTerminalLine('GitLab Merge Request !428 successfully generated!', 'success');
-
-            // Refresh collection values
-            fetchDatabaseCollections();
-
+            renderIncidents(data.incidents || [], data.github_issues);
+            // Poll faster while an incident is being diagnosed
+            clearTimeout(incidentPoll);
+            const busy = (data.incidents || []).some(i => i.status === 'diagnosing');
+            incidentPoll = setTimeout(refreshIncidents, busy ? 4000 : 30000);
         } catch (err) {
-            chatMessages.removeChild(thinkingBubble);
-            appendChatMessage('agent', `❌ <strong>Diagnostics Failed</strong>: Could not contact backend SRE agent API. Check local server execution logs.`);
-            logTerminalLine(`Autonomous diagnosis failure: ${err.message}`, 'error');
+            incidentsList.innerHTML = '<p class="section-desc">Could not load incidents. The server may be waking up.</p>';
+            clearTimeout(incidentPoll);
+            incidentPoll = setTimeout(refreshIncidents, 15000);
         }
-    });
-
-    approveMrBtn.addEventListener('click', () => {
-        logTerminalLine('GitLab Merge Request !428 APPROVED by AvishManiar21.', 'success');
-        logTerminalLine('[sys] Initiating deployment script inside GitLab pipeline...', 'sys');
-        logTerminalLine('Pipeline execution successful! hotfix.diff applied to main production branch.', 'success');
-        
-        approveMrBtn.setAttribute('disabled', 'true');
-        hotfixCodeView.textContent = `# MR APPROVED & DEPLOYED\n# Hotfix deployed successfully to us-central1-k8s-cluster.\n# System CPU load stabilized back to 24.2%.`;
-        
-        // Update metric display in Incident tab
-        const cpuMetric = document.getElementById('metric-cpu');
-        if (cpuMetric) {
-            cpuMetric.textContent = '24.2%';
-            cpuMetric.className = 'metric-val text-success';
-        }
-    });
+    }
+    refreshIncidents();
 
     // ---------------------------------------------------------
     // 6. SRE Manuals / Wikis Vector Grounding Ingester
@@ -915,7 +968,7 @@ document.addEventListener('DOMContentLoaded', () => {
             embedSubmitBtn.setAttribute('disabled', 'true');
             embedSubmitBtn.textContent = 'Vectorizing & Uploading...';
 
-            const res = await fetch(`${API_BASE}/api/runbook/ingest`, {
+            const res = await apiFetch(`${API_BASE}/api/runbook/ingest`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title, content })
@@ -978,55 +1031,33 @@ document.addEventListener('DOMContentLoaded', () => {
         webhookUrlDisplay.textContent = `${API_BASE}/api/webhook/alert`;
     }
 
-    if (testWebhookBtn) {
-        testWebhookBtn.addEventListener('click', async () => {
-            try {
-                testWebhookBtn.setAttribute('disabled', 'true');
-                testWebhookBtn.textContent = 'Sending Alert...';
+    const testWebhookUpBtn = document.getElementById('test-webhook-up-btn');
 
-                // Sample webhook payload
-                const payload = {
-                    alert_name: "CPU Usage Critical",
-                    severity: "CRITICAL",
-                    description: "Server us-central1-a is experiencing 98.4% CPU usage",
-                    source: "SentinelOps-Dashboard-Test",
-                    timestamp: new Date().toISOString()
-                };
-
-                // Note: Webhook requires X-Webhook-Secret header for authentication
-                // Using demo secret that matches Cloud Run WEBHOOK_SECRET env var
-                const res = await fetch(`${API_BASE}/api/webhook/alert`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Webhook-Secret': 'sentinelops-demo-webhook-secret-2026'
-                    },
-                    body: JSON.stringify(payload)
-                });
-
-                testWebhookBtn.removeAttribute('disabled');
-                testWebhookBtn.textContent = 'Send Test Alert';
-
-                const data = await res.json();
-
-                // Show response
-                webhookResponse.style.display = 'block';
-                webhookResponseText.textContent = JSON.stringify(data, null, 2);
-
-                if (res.ok) {
-                    console.log('Webhook test successful:', data);
-                } else {
-                    console.error('Webhook test failed:', data);
-                }
-
-            } catch (err) {
-                testWebhookBtn.removeAttribute('disabled');
-                testWebhookBtn.textContent = 'Send Test Alert';
-                webhookResponse.style.display = 'block';
-                webhookResponseText.textContent = `Error: ${err.message}`;
-            }
-        });
+    async function sendTestAlert(button, status) {
+        const label = button.textContent;
+        try {
+            button.setAttribute('disabled', 'true');
+            button.textContent = 'Sending...';
+            const res = await apiFetch(`${API_BASE}/api/incidents/test`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status })
+            });
+            const data = await res.json();
+            webhookResponse.style.display = 'block';
+            webhookResponseText.textContent = JSON.stringify(data, null, 2);
+            refreshIncidents();
+        } catch (err) {
+            webhookResponse.style.display = 'block';
+            webhookResponseText.textContent = `Error: ${err.message}`;
+        } finally {
+            button.removeAttribute('disabled');
+            button.textContent = label;
+        }
     }
+
+    if (testWebhookBtn) testWebhookBtn.addEventListener('click', () => sendTestAlert(testWebhookBtn, 'down'));
+    if (testWebhookUpBtn) testWebhookUpBtn.addEventListener('click', () => sendTestAlert(testWebhookUpBtn, 'up'));
 
     // Auto-fetch data on startup
     fetchDatabaseCollections();
@@ -1130,7 +1161,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Fetch health status
     async function fetchHealthStatus() {
         try {
-            const res = await fetch(`${API_BASE}/api/health`);
+            const res = await apiFetch(`${API_BASE}/api/health`);
             const data = await res.json();
             updateSystemStatus(data);
         } catch (err) {

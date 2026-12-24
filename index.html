@@ -227,26 +227,10 @@
                 <div class="dashboard-grid">
                     <!-- Observability Alerts Card -->
                     <div class="glass-card alerts-card">
-                        <h2 class="card-title">🚨 Active Infrastructure Incidents (Dynatrace Simulation)</h2>
-                        <div class="incidents-list">
-                            <div class="incident-item high-alert">
-                                <div class="incident-badge">CRITICAL</div>
-                                <div class="incident-info">
-                                    <h3>Server Latency Spike — us-central1 CPU Usage 98.4%</h3>
-                                    <p>Dynatrace detected a latency regression of +1200ms in core microservice.</p>
-                                    <span class="timestamp-label">Triggered 2 minutes ago</span>
-                                </div>
-                                <button class="primary-btn" id="diagnose-spike-btn">Diagnose with Gemini ➔</button>
-                            </div>
-                            <div class="incident-item resolved">
-                                <div class="incident-badge">RESOLVED</div>
-                                <div class="incident-info">
-                                    <h3>MongoDB Connection Timeout — auth-service</h3>
-                                    <p>Simulated connection lock successfully debugged and resolved by agent.</p>
-                                    <span class="timestamp-label">Resolved 3 hours ago</span>
-                                </div>
-                                <span class="check-mark">✓</span>
-                            </div>
+                        <h2 class="card-title">🚨 Incidents <span class="simulation-badge" style="background:rgba(16,185,129,.15);color:#10b981">LIVE · UptimeRobot</span></h2>
+                        <p class="section-desc">Real alerts from UptimeRobot monitors. Each one is diagnosed against the runbooks in MongoDB Atlas and tracked as a GitHub issue.</p>
+                        <div class="incidents-list" id="incidents-list">
+                            <p class="section-desc">Loading incidents...</p>
                         </div>
                     </div>
 
@@ -278,18 +262,19 @@
                                 <span class="agent-dot animate-pulse"></span>
                                 <strong>SentinelOps SRE Agent: STANDBY</strong>
                             </div>
-                            <p>Awaiting observability alert webhook to execute autonomous root cause analysis and GitLab merge requests.</p>
+                            <p>Waiting for monitoring alerts. When a monitor goes down, the agent diagnoses it and opens a GitHub issue; when it recovers, the issue is closed.</p>
                         </div>
 
                         <!-- Webhook Alert Tester -->
                         <div class="glass-card webhook-tester-card">
                             <h3 class="card-title">🔔 Webhook Alert Tester</h3>
-                            <p class="webhook-description">Test the observability webhook endpoint with a sample alert payload.</p>
+                            <p class="webhook-description">Send a test alert through the real pipeline: diagnosis, MongoDB incident and GitHub issue. Send "Up" afterwards to resolve it.</p>
                             <div class="webhook-url-display">
                                 <strong>Endpoint:</strong>
                                 <code id="webhook-url">Loading...</code>
                             </div>
-                            <button class="primary-btn btn-sm" id="test-webhook-btn">Send Test Alert</button>
+                            <button class="primary-btn btn-sm" id="test-webhook-btn">Send Test "Down" Alert</button>
+                            <button class="primary-btn btn-sm" id="test-webhook-up-btn">Send Test "Up" Alert</button>
                             <div class="webhook-response" id="webhook-response" style="display: none;">
                                 <h4>Response:</h4>
                                 <pre id="webhook-response-text"></pre>
@@ -362,24 +347,12 @@
                         </div>
                     </div>
 
-                    <!-- Live Code Hotfix Panel -->
+                    <!-- GitHub Issues Panel -->
                     <div class="glass-card code-hotfix-card">
-                        <h2 class="card-title">🦊 GitLab Merge Request Hotfix (AI-Generated) <span class="simulation-badge">SIMULATION</span></h2>
-                        <div class="code-hotfix-header">
-                            <span class="mr-id">MR: !428 - Fix CPU Latency Regression</span>
-                            <button class="primary-btn btn-sm" id="approve-mr-btn" disabled>Approve & Deploy ➔</button>
-                        </div>
-                        <div class="terminal-box code-panel">
-                            <div class="terminal-header">
-                                <div class="terminal-dot red"></div>
-                                <div class="terminal-dot yellow"></div>
-                                <div class="terminal-dot green"></div>
-                                <span class="terminal-title">hotfix.diff</span>
-                            </div>
-                            <pre class="terminal-body" id="hotfix-code-view">
-# AI SRE Hotfix Git Diff
-# Awaiting active incident diagnosis to generate resolution patch...
-                            </pre>
+                        <h2 class="card-title">🐙 GitHub Issues Opened by the Agent</h2>
+                        <p class="section-desc">Every incident becomes an issue with the diagnosis and the matched runbooks.</p>
+                        <div class="incidents-list" id="issues-list">
+                            <p class="section-desc">Loading...</p>
                         </div>
                     </div>
                 </div>
@@ -488,5 +461,16 @@
 
     <script src="config.js?v=1.0"></script>
     <script src="app.js?v=2.0"></script>
+
+    <!-- Access Code Gate -->
+    <div id="access-gate" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,20,.85);backdrop-filter:blur(6px);align-items:center;justify-content:center;">
+        <form id="access-form" class="glass-card" style="max-width:420px;width:90%;padding:28px;">
+            <h2 class="card-title">🔐 SentinelOps demo access</h2>
+            <p class="section-desc">This live demo uses a real AI quota, so it needs an access code. If you got this link from Avish, the code is in the same message.</p>
+            <input id="access-input" type="password" autocomplete="off" placeholder="Access code" class="user-id-input" style="width:100%;margin:12px 0;">
+            <p id="access-error" style="color:#f87171;min-height:1.2em;margin:0 0 10px;"></p>
+            <button type="submit" class="primary-btn" style="width:100%;">Enter</button>
+        </form>
+    </div>
 </body>
 </html>

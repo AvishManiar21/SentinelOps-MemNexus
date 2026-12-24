@@ -22,6 +22,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy backend application code
 COPY src/agent.py agent.py
 COPY src/index_docs.py index_docs.py
+COPY src/guard.py guard.py
+COPY src/incidents.py incidents.py
 COPY scripts/reindex_embeddings.py reindex_embeddings.py
 
 # Set environment variables
