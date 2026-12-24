@@ -29,7 +29,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const headers = Object.assign({}, options.headers || {}, { 'X-Access-Code': accessCode });
         const res = await fetch(url, Object.assign({}, options, { headers }));
         if (res.status === 401 && url.indexOf('/api/webhook/') === -1) {
-            showAccessGate(accessCode ? 'That access code did not work.' : '');
+            // Only the server's own access check opens the gate; a rejected AI key is a different 401
+            const body = await res.clone().json().catch(() => ({}));
+            if (body.code === 'access_code') showAccessGate(accessCode ? 'That access code did not work.' : '');
         } else if (res.status === 429) {
             const body = await res.clone().json().catch(() => ({}));
             if (typeof logTerminalLine === 'function') logTerminalLine(body.error || 'Rate limited', 'error');
@@ -692,6 +694,12 @@ document.addEventListener('DOMContentLoaded', () => {
     let providerKeys = readJson('providerKeys', {});      // provider -> key (this browser only)
     let providerModels = readJson('providerModels', {});  // provider -> [{id, name}]
     const modelNames = {};                                // model id -> display name
+    // Picked first when a key is added, if the key has them: fast, capable chat models
+    const PREFERRED_MODELS = {
+        gemini: ['gemini-4-hydrogen', 'gemini-3.5-flash'],
+        anthropic: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5'],
+        openai: []
+    };
 
     function splitModel(value) {
         const v = value || DEFAULT_MODEL;
@@ -823,11 +831,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 providerModels[provider] = data.models;
                 localStorage.setItem('providerKeys', JSON.stringify(providerKeys));
                 localStorage.setItem('providerModels', JSON.stringify(providerModels));
-                const first = `${provider}:${data.models[0].id}`;
-                buildModelOptions(first);
+                const ids = data.models.map(m => m.id);
+                const pick = data.models.find(m => m.id === (PREFERRED_MODELS[provider] || []).find(id => ids.includes(id))) || data.models[0];
+                buildModelOptions(`${provider}:${pick.id}`);
                 localStorage.setItem('selectedModel', modelSelector.value);
                 refreshKeysWindow();
-                setKeysStatus(`Key works: ${data.models.length} models added. ${data.models[0].name} is selected.`, true);
+                setKeysStatus(`Key works: ${data.models.length} models added. ${pick.name} is selected.`, true);
                 logTerminalLine(`Loaded ${data.models.length} ${PROVIDER_NAMES[provider]} models from your key`, 'sys');
             } catch (err) {
                 setKeysStatus('Could not reach the SentinelOps server. It may be waking up; try again in a minute.', false);
