@@ -54,7 +54,9 @@ def check_request(provider, model=None):
 
 def _clean(text, key):
     """Never echo the key back, even partly, in an error message."""
-    text = str(text).replace(key, "***")
+    text = str(text)
+    if key and len(key) >= 8:
+        text = text.replace(key, "***")
     return re.sub(r"(sk-[A-Za-z0-9_-]{3})[A-Za-z0-9_*.-]{6,}", r"\1***", text)[:300]
 
 
