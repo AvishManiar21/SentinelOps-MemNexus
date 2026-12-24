@@ -1105,20 +1105,22 @@ def api_chat():
         thread_local.grounding_sources = []
 
         # Query the active Gemini chat session with selected model
-        chat = get_user_chat(user_id, model)
-        try:
-            response = chat.send_message(message)
-        except Exception as e:
-            # Free-tier models are sometimes overloaded (503) or out of quota (429):
-            # answer with the default model instead of failing the request.
-            busy = any(code in str(e) for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
-            if not busy or model == GEMINI_MODEL:
-                raise
-            logger.warning(f"{model} is busy ({str(e)[:60]}). Retrying with {GEMINI_MODEL}")
-            user_chats.pop(f"{user_id}:{model}", None)
-            model = GEMINI_MODEL
-            chat = get_user_chat(user_id, model)
-            response = chat.send_message(message)
+        # Free-tier models are sometimes overloaded (503) or out of quota (429):
+        # try the other configured model before giving up.
+        candidates = [model] + [m for m in (GEMINI_MODEL, GEMINI_PRO_MODEL) if m != model]
+        response = None
+        for i, candidate in enumerate(candidates):
+            chat = get_user_chat(user_id, candidate)
+            try:
+                response = chat.send_message(message)
+                model = candidate
+                break
+            except Exception as e:
+                busy = any(code in str(e) for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
+                user_chats.pop(f"{user_id}:{candidate}", None)
+                if not busy or i == len(candidates) - 1:
+                    raise
+                logger.warning(f"{candidate} is busy ({str(e)[:60]}). Trying {candidates[i + 1]}")
 
         # Persist memory metrics
         save_chat_history(user_id, message, response.text)
