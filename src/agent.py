@@ -405,6 +405,9 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", "gemini-4-carbon")
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-2")
 EMBEDDING_DIM = int(os.getenv("EMBEDDING_DIM", "768"))  # must match the Atlas vector_index
+# How long the model "thinks" before answering: low keeps chat replies to seconds instead of
+# half a minute or more. Set to "default" to let the model decide.
+THINKING_LEVEL = os.getenv("THINKING_LEVEL", "low").lower()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 
 # The UI still sends these names; map them to the configured models.
@@ -904,6 +907,7 @@ def get_user_chat(user_id, model=None):
             config=types.GenerateContentConfig(
                 tools=tools_list,
                 safety_settings=safety_settings,
+                thinking_config=None if THINKING_LEVEL == "default" else types.ThinkingConfig(thinking_level=THINKING_LEVEL),
                 system_instruction=(
                     f"You are SentinelOps, the autonomous AI SRE agent. "
                     f"You have direct MongoDB Atlas tools. Below is the user context from database:\n{mem_init}\n"
@@ -1027,7 +1031,19 @@ def api_chat():
 
         # Query the active Gemini chat session with selected model
         chat = get_user_chat(user_id, model)
-        response = chat.send_message(message)
+        try:
+            response = chat.send_message(message)
+        except Exception as e:
+            # Free-tier models are sometimes overloaded (503) or out of quota (429):
+            # answer with the default model instead of failing the request.
+            busy = any(code in str(e) for code in ("503", "429", "UNAVAILABLE", "RESOURCE_EXHAUSTED"))
+            if not busy or model == GEMINI_MODEL:
+                raise
+            logger.warning(f"{model} is busy ({str(e)[:60]}). Retrying with {GEMINI_MODEL}")
+            user_chats.pop(f"{user_id}:{model}", None)
+            model = GEMINI_MODEL
+            chat = get_user_chat(user_id, model)
+            response = chat.send_message(message)
 
         # Persist memory metrics
         save_chat_history(user_id, message, response.text)
